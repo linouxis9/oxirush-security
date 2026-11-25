@@ -134,6 +134,14 @@ impl Aes128 {
     /// Encrypt each block where it is: as many side by side as the code
     /// without instructions works on at once, and one after the other on
     /// the AES instructions, as the counter mode does.
+    ///
+    /// It has a frame of its own. Where the `aes` crate runs without the
+    /// AES instructions, that frame holds its round keys in the form of its
+    /// code, some 1500 octets; MILENAGE calls this function and the AES
+    /// instructions from one function, whose frame would hold those octets
+    /// on the AES instructions as well, deeper than what is cleared after
+    /// MILENAGE there.
+    #[inline(never)]
     pub(crate) fn encrypt_blocks(&self, blocks: &mut [[u8; 16]]) {
         self.0.encrypt_with_backend(Blocks(blocks));
     }

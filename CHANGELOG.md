@@ -2,6 +2,17 @@
 
 All notable changes to `oxirush-security` are recorded here.
 
+## Unreleased
+
+### Fixed
+
+- MILENAGE on the AES instructions, in a build where the `aes` crate runs
+  without them (`--cfg aes_backend="soft"`), used up to 2488 octets of stack
+  where 2304 are cleared after it. The function that encrypts with the `aes`
+  crate has a frame of its own again, and MILENAGE goes 936 octets deep at
+  most. From zeroize 1.9.2 the compiler put that frame, some 1500 octets of
+  round keys, in the frame of the function that runs both codes.
+
 ## 0.5.0 - 2026-11-16
 
 ### Changed
