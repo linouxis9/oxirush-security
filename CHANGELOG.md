@@ -14,8 +14,8 @@ All notable changes to `oxirush-security` are recorded here.
 
 ### Changed
 
-- Built on oxirush-utils 0.4: `identity`, which the crate re-exports, is that of
-  oxirush-utils 0.4.0, whose identities are those of 0.3.
+- Built on oxirush-utils 0.5: `identity`, which the crate re-exports, is that of
+  oxirush-utils 0.5.0, whose identities are those of 0.3.
 
 ### Fixed
 
