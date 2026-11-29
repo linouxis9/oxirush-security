@@ -4,6 +4,14 @@ All notable changes to `oxirush-security` are recorded here.
 
 ## Unreleased
 
+### Added
+
+- `wiped(work)`: runs `work` in a frame of its own, then clears 8192 octets
+  of the stack below the caller and, on x86-64 and on AArch64, the
+  registers, as each operation of the crate does after itself: for a
+  program that moves keys of the crate to the heap, whose copies on the way
+  stay on the stack.
+
 ### Fixed
 
 - MILENAGE on the AES instructions, in a build where the `aes` crate runs

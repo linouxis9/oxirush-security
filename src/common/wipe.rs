@@ -83,6 +83,11 @@ pub(crate) mod depth {
     /// SUCI: a scalar multiplication on Curve25519 or on secp256r1.
     #[cfg(feature = "suci")]
     pub(crate) const SUCI: usize = 12288;
+    /// The work of a program that moves keys of the crate to their place,
+    /// with the operations of the crate that it calls: [`crate::wiped`].
+    /// The program's own frames are not measured here; this is twice the
+    /// deepest of the crate's operations that make keyed contexts.
+    pub(crate) const CALLER: usize = 8192;
 }
 
 /// AES on its instructions with the round keys of a context.
@@ -129,6 +134,12 @@ pub(crate) fn words<R>(work: impl FnOnce() -> R) -> R {
 #[inline(always)]
 pub(crate) fn derivation<R>(work: impl FnOnce() -> R) -> R {
     after::<{ depth::DERIVATION }, R>(work)
+}
+
+/// The work of a program that moves keys of the crate.
+#[inline(always)]
+pub(crate) fn caller<R>(work: impl FnOnce() -> R) -> R {
+    after::<{ depth::CALLER }, R>(work)
 }
 
 /// A concealment or a de-concealment.

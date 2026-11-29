@@ -211,7 +211,8 @@
 //! - The copies of the program. A key or a context that is moved leaves
 //!   its octets where it was: Rust does not wipe what a value moves from.
 //!   `new`, `from_slice` and `clone` copy octets as any copy does. Make a
-//!   key where it stays, and pass references.
+//!   key where it stays, and pass references; a program that moves a key
+//!   to the heap does it in [`wiped`], which clears its frames after it.
 //! - An unoptimized build without debug assertions, whose code goes
 //!   deeper than what is cleared. In any unoptimized build, a value that
 //!   an operation returns in a register goes through the frame of its
@@ -501,6 +502,31 @@ pub use common::input::{AccessKeyCount, Bearer, Direction, NasCount};
 pub use common::keys::{Autn, CipheringKey, Ck, Ik, IntegrityKey, Rand};
 pub use common::snow3g::Snow3G;
 pub use common::zuc::Zuc;
+/// Run `work`, which moves keys of this crate, in a frame of its own, then
+/// clear what it left: 8192 octets of the stack below the caller and, on
+/// x86-64 and on AArch64, the registers that a function need not give back
+/// as it found them.
+///
+/// A key is wiped when it is dropped, but a key that is moved is not
+/// dropped where it was: a key that a derivation returns crosses the stack
+/// on its way to the heap, in the frames of the program. Each operation of
+/// this crate clears what it leaves itself; this clears the frames of a
+/// program that moves what the operations return, as in
+/// `wiped(|| Box::new(derive_keys()))`.
+///
+/// ```
+/// use oxirush_security::nas_5gs::{KAmf, derive_knas_int};
+/// use oxirush_security::identity::Algorithm;
+///
+/// let kamf = KAmf::new(&[0x11; 32]);
+/// let key = oxirush_security::wiped(|| Box::new(derive_knas_int(&kamf, Algorithm::Aes)));
+/// # let _ = key;
+/// ```
+#[inline(always)]
+pub fn wiped<R>(work: impl FnOnce() -> R) -> R {
+    common::wipe::caller(work)
+}
+
 /// The identities of 3GPP networks as values: those of oxirush-utils,
 /// whose errors [`SecurityError::Identity`] holds.
 pub use oxirush_utils::identity;

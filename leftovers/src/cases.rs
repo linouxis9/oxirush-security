@@ -866,6 +866,26 @@ fn derivations(cases: &mut Cases) {
         },
     );
 
+    // A program that moves what a derivation returns to the heap: the key
+    // crosses the program's frames on its way there, and `wiped` clears
+    // them. The derived key is on the heap alone.
+    let moved = nas_5gs::derive_knas_int(kamf, nia2);
+    let mut secrets = hmac_secrets("the key of the derivation", kamf.as_octets(), &[]);
+    secrets.truncate(3);
+    secrets.push(secret("KNASint, moved to the heap", moved.as_octets()));
+    cases.add(
+        "wiped, nas_5gs::derive_knas_int moved to the heap",
+        1,
+        secrets,
+        move || {
+            crate::here();
+            let boxed = spare(oxirush_security::wiped(|| {
+                Box::new(nas_5gs::derive_knas_int(black_box(kamf), nia2))
+            }));
+            crate::owned(&boxed);
+        },
+    );
+
     macro_rules! of {
         ($name:literal, $key:expr, $call:expr) => {
             derivation(cases, $name, $key.as_octets(), None, move || {
