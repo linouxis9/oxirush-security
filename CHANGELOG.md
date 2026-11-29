@@ -12,6 +12,11 @@ All notable changes to `oxirush-security` are recorded here.
   program that moves keys of the crate to the heap, whose copies on the way
   stay on the stack.
 
+### Changed
+
+- Built on oxirush-utils 0.4: `identity`, which the crate re-exports, is that of
+  oxirush-utils 0.4.0, whose identities are those of 0.3.
+
 ### Fixed
 
 - MILENAGE on the AES instructions, in a build where the `aes` crate runs
