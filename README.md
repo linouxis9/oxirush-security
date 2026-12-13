@@ -391,7 +391,7 @@ SUPI that is a NAI is concealed as a NAI (TS 23.003, 28.7.3). This needs the
 ```rust
 use oxirush_security::identity::{NaiSuci, Plmn, RoutingIndicator, Suci, Supi};
 use oxirush_security::nas_5gs::{
-    HomeNetworkPrivateKey, Protection, conceal_imsi, conceal_nai, deconceal,
+    EphemeralPrivateKey, HomeNetworkPrivateKey, Protection, conceal_imsi, conceal_nai, deconceal,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -435,6 +435,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(annex.to_string(), format!("suci-0-274-012-0-1-27-{output}"));
     assert_eq!(deconceal(&annex, Some(&private))?.to_string(), "imsi-274012001002086");
     assert_eq!(format!("{:?}", deconceal(&annex, None)), "Err(MissingKey)");
+
+    // A test that must know the SUCI gives the ephemeral key: Annex C.4.3.1's
+    // gives its shared secret and its SUCI
+    let mut ephemeral = [0; 32];
+    let text = "c80949f13ebe61af4ebdbd293ea4f942696b9e815d7e8f0096bbf6ed7de62256";
+    hex::decode_to_slice(text, &mut ephemeral)?;
+    let ephemeral = EphemeralPrivateKey::profile_a(&ephemeral);
+    assert_eq!(
+        hex::encode(ephemeral.shared_secret(&public)?.as_octets()),
+        "028ddf890ec83cdf163947ce45f6ec1a0e3070ea5fe57e2b1f05139f3e82422a",
+    );
+    let protection = Protection::EciesWithEphemeral { key_id: 27, key: &public, ephemeral: &ephemeral };
+    assert_eq!(conceal_imsi(plmn, "001002086", routing, protection)?, annex);
 
     // A SUPI that is a NAI: the username is concealed, the realm is not
     let supi = Supi::network_specific("sensor-17@example.net")?;

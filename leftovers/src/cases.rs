@@ -1444,7 +1444,9 @@ fn milenage(cases: &mut Cases) {
 /// SUCI with the home network keys and the data of TS 33.501 Annex C.4,
 /// whose intermediate values the Annex gives.
 fn suci(cases: &mut Cases) {
-    use nas_5gs::{HomeNetworkPrivateKey, Protection, conceal_imsi, deconceal};
+    use nas_5gs::{
+        EphemeralPrivateKey, HomeNetworkPrivateKey, Protection, conceal_imsi, deconceal,
+    };
     use oxirush_security::identity::{NaiSuci, RoutingIndicator, Suci};
     let h = |hexadecimal: &str| hex::decode(hexadecimal).expect("hexadecimal digits");
     let plmn = Plmn::new("274", "012").expect("an MCC and an MNC");
@@ -1529,6 +1531,52 @@ fn suci(cases: &mut Cases) {
         assert!(suci.is_ok(), "a concealment");
     });
 
+    // The ephemeral key of Annex C.4.3.1, given: the scan knows each value
+    let ephemeral_octets_a: &'static [u8; 32] = kept(octets(
+        "c80949f13ebe61af4ebdbd293ea4f942696b9e815d7e8f0096bbf6ed7de62256",
+    ));
+    let ephemeral_a = kept(EphemeralPrivateKey::profile_a(ephemeral_octets_a));
+    let mut ephemeral_clamped = *ephemeral_octets_a;
+    ephemeral_clamped[0] &= 248;
+    ephemeral_clamped[31] = (ephemeral_clamped[31] & 127) | 64;
+    let mut secrets_ephemeral_a = vec![
+        secret("the ephemeral private key", ephemeral_octets_a),
+        secret("the ephemeral private key, clamped", &ephemeral_clamped),
+    ];
+    secrets_ephemeral_a.extend(secrets_a[2..].iter().cloned());
+    cases.add(
+        "conceal_imsi with its ephemeral key, Profile A",
+        1,
+        secrets_ephemeral_a.clone(),
+        move || {
+            let protection = Protection::EciesWithEphemeral {
+                key_id: 27,
+                key: public_a,
+                ephemeral: ephemeral_a,
+            };
+            crate::here();
+            let suci = spare(conceal_imsi(
+                plmn,
+                black_box("001002086"),
+                RoutingIndicator::default(),
+                protection,
+            ));
+            crate::owned(&suci);
+            assert!(suci.is_ok(), "a concealment");
+        },
+    );
+    cases.add(
+        "EphemeralPrivateKey::shared_secret, Profile A",
+        1,
+        secrets_ephemeral_a[..2].to_vec(),
+        move || {
+            crate::here();
+            let value = spare(black_box(ephemeral_a).shared_secret(black_box(public_a)));
+            crate::owned(&value);
+            assert!(value.is_ok(), "a secret");
+        },
+    );
+
     // Profile B, Annex C.4.4.1
     let octets_b: &'static [u8; 32] = kept(octets(
         "f1ab1074477ebcc7f554ea1c5fc368b1616730155e0041ac447d6301975fecda",
@@ -1601,6 +1649,53 @@ fn suci(cases: &mut Cases) {
         crate::owned(&suci);
         assert!(suci.is_ok(), "a concealment");
     });
+
+    // The ephemeral key of Annex C.4.4.1, given
+    let ephemeral_octets_b: &'static [u8; 32] = kept(octets(
+        "99798858a1dc6a2c68637149a4b1dbfd1fdff5addd62a2142f06699ed7602529",
+    ));
+    let ephemeral_b =
+        kept(EphemeralPrivateKey::profile_b(ephemeral_octets_b).expect("a key of Profile B"));
+    let mut secrets_ephemeral_b = vec![
+        secret("the ephemeral private key", ephemeral_octets_b),
+        secret(
+            "the ephemeral private key, as a number",
+            &low_first(ephemeral_octets_b),
+        ),
+    ];
+    secrets_ephemeral_b.extend(secrets_b[2..].iter().cloned());
+    cases.add(
+        "conceal_imsi with its ephemeral key, Profile B",
+        1,
+        secrets_ephemeral_b.clone(),
+        move || {
+            let protection = Protection::EciesWithEphemeral {
+                key_id: 27,
+                key: public_b,
+                ephemeral: ephemeral_b,
+            };
+            crate::here();
+            let suci = spare(conceal_imsi(
+                plmn,
+                black_box("001002086"),
+                RoutingIndicator::default(),
+                protection,
+            ));
+            crate::owned(&suci);
+            assert!(suci.is_ok(), "a concealment");
+        },
+    );
+    cases.add(
+        "EphemeralPrivateKey::shared_secret, Profile B",
+        1,
+        secrets_ephemeral_b[..2].to_vec(),
+        move || {
+            crate::here();
+            let value = spare(black_box(ephemeral_b).shared_secret(black_box(public_b)));
+            crate::owned(&value);
+            assert!(value.is_ok(), "a secret");
+        },
+    );
 
     // A network specific identifier, whose username of 17 octets takes two
     // blocks of keystream (Annex C.4.3.2)

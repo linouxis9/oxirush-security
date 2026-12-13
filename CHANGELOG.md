@@ -6,6 +6,14 @@ All notable changes to `oxirush-security` are recorded here.
 
 ### Added
 
+- `nas_5gs::EphemeralPrivateKey` and `Protection::EciesWithEphemeral`: a SUCI
+  concealed with the ephemeral key that the caller gives, in place of a
+  fresh one, for a test that must know the SUCI, such as the data of
+  TS 33.501 Annex C.4. The key gives its public key as the scheme output has
+  it, and its shared secret with a home network public key
+  (`EphemeralPrivateKey::shared_secret`, a `nas_5gs::SharedSecret`), which a
+  test of a SIDF chooses the key by.
+
 - `wiped(work)`: runs `work` in a frame of its own, then clears 8192 octets
   of the stack below the caller and, on x86-64 and on AArch64, the
   registers, as each operation of the crate does after itself: for a

@@ -163,6 +163,136 @@ impl fmt::Debug for HomeNetworkPublicKey {
     }
 }
 
+/// The private key of one concealment, which a UE draws for it: its public
+/// key starts the scheme output, and its shared secret with the home
+/// network public key gives the keys that conceal (TS 33.501 Annex C.3.2).
+///
+/// A UE draws a fresh one for each SUCI, as [`conceal_imsi`] and
+/// [`conceal_nai`] do with [`Protection::Ecies`]. A caller that gives one,
+/// with [`Protection::EciesWithEphemeral`], gets the SUCI that it knows in
+/// advance: that of the data of Annex C.4, or one whose shared secret has
+/// a property that the test of a SIDF needs.
+///
+/// The key is wiped when it is dropped, and `{:?}` prints its profile
+/// alone.
+///
+/// [`conceal_imsi`]: super::conceal_imsi
+/// [`conceal_nai`]: super::conceal_nai
+/// [`Protection::Ecies`]: super::Protection::Ecies
+/// [`Protection::EciesWithEphemeral`]: super::Protection::EciesWithEphemeral
+pub struct EphemeralPrivateKey(Private);
+
+impl EphemeralPrivateKey {
+    /// A key of Profile A: the 32 octets of an X25519 private key
+    /// (RFC 7748 §5).
+    pub fn profile_a(octets: &[u8; 32]) -> Self {
+        wipe::suci(|| Self(Private::A(x25519_dalek::StaticSecret::from(*octets))))
+    }
+
+    /// A key of Profile B: the 32 octets of a private key of secp256r1,
+    /// the high one first.
+    ///
+    /// Zero, and a number that is not below the order of the curve, are
+    /// [`SuciError::InvalidKey`].
+    pub fn profile_b(octets: &[u8; 32]) -> Result<Self, SuciError> {
+        wipe::suci(|| match p256::SecretKey::from_bytes(octets.into()) {
+            Ok(key) => Ok(Self(Private::B(key))),
+            Err(_) => Err(SuciError::InvalidKey),
+        })
+    }
+
+    /// A key drawn from the random number generator of the system, as a
+    /// UE draws one, of the profile of `home`.
+    fn drawn(home: &HomeNetworkPublicKey) -> Result<Self, SuciError> {
+        let mut seed = Zeroizing::new([0u8; 32]);
+        match home.0 {
+            Public::A(_) => {
+                getrandom::fill(seed.as_mut()).map_err(|_| SuciError::RandomSource)?;
+                Ok(Self::profile_a(&seed))
+            }
+            // A number that is zero or not below the order of the curve is
+            // drawn again, which happens about once in 2^32 draws
+            Public::B(_) => loop {
+                getrandom::fill(seed.as_mut()).map_err(|_| SuciError::RandomSource)?;
+                if let Ok(key) = Self::profile_b(&seed) {
+                    return Ok(key);
+                }
+            },
+        }
+    }
+
+    /// The profile of the key: [`ProtectionScheme::PROFILE_A`] or
+    /// [`ProtectionScheme::PROFILE_B`].
+    pub fn scheme(&self) -> ProtectionScheme {
+        match self.0 {
+            Private::A(_) => ProtectionScheme::PROFILE_A,
+            Private::B(_) => ProtectionScheme::PROFILE_B,
+        }
+    }
+
+    /// Its public key as the scheme output has it: the 32 octets of an
+    /// X25519 key, or the 33 of the compressed form of a point of
+    /// secp256r1, which Profile B always uses (Annex C.3.4.2).
+    pub fn public_key(&self) -> Vec<u8> {
+        use p256::elliptic_curve::sec1::ToSec1Point;
+        wipe::suci(|| match &self.0 {
+            Private::A(key) => x25519_dalek::PublicKey::from(key).to_bytes().to_vec(),
+            Private::B(key) => key.public_key().to_sec1_point(true).as_bytes().to_vec(),
+        })
+    }
+
+    /// Its shared secret with the home network public key `home`, as the
+    /// UE computes it (Annex C.3.4.1 and C.3.4.2): the 32 octets that the
+    /// keys which conceal are derived from.
+    ///
+    /// A key of another profile than `home` is [`SuciError::WrongKeyType`].
+    /// A key of Profile A whose secret does not depend on the ephemeral
+    /// key, a point of small order, is [`SuciError::InvalidKey`].
+    pub fn shared_secret(&self, home: &HomeNetworkPublicKey) -> Result<SharedSecret, SuciError> {
+        wipe::suci(|| match (&self.0, &home.0) {
+            (Private::A(secret), Public::A(home)) => {
+                let shared = secret.diffie_hellman(&x25519_dalek::PublicKey::from(*home));
+                // A point of small order gives the same secret to everyone
+                if !shared.was_contributory() {
+                    return Err(SuciError::InvalidKey);
+                }
+                Ok(SharedSecret::new(shared.as_bytes()))
+            }
+            (Private::B(secret), Public::B(home)) => {
+                let shared = p256::elliptic_curve::ecdh::diffie_hellman(
+                    secret.to_nonzero_scalar(),
+                    home.as_affine(),
+                );
+                let octets: &[u8; 32] = shared
+                    .raw_secret_bytes()
+                    .as_slice()
+                    .try_into()
+                    .expect("32 octets");
+                Ok(SharedSecret::new(octets))
+            }
+            _ => Err(SuciError::WrongKeyType {
+                suci: home.scheme(),
+                key: self.scheme(),
+            }),
+        })
+    }
+}
+
+/// The profile, and nothing of the key.
+impl fmt::Debug for EphemeralPrivateKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "EphemeralPrivateKey({:?}, ..)", self.scheme())
+    }
+}
+
+crate::common::keys::key! {
+    /// The shared secret of an ephemeral key and a home network public key
+    /// (TS 33.501 Annex C.3.4): the 32 octets that the keys which conceal a
+    /// SUCI are derived from. It is wiped when it is dropped, and printed
+    /// without its octets.
+    SharedSecret, 32
+}
+
 /// The keying data K of a shared secret: the encryption key, the ICB and
 /// the MAC key (Annex C.3.2), by the ANSI-X9.63-KDF with SHA-256 over the
 /// secret, a 32-bit counter from 1 and SharedInfo1, the ephemeral public
@@ -248,38 +378,25 @@ fn scheme_output(keys: &KeyingData, ephemeral_public_key: &[u8], plaintext: &[u8
 }
 
 /// Conceal a plaintext, which is not empty, for the home network: the
-/// scheme output of the profile of `key`, with a fresh ephemeral key.
-pub(super) fn conceal(key: &HomeNetworkPublicKey, plaintext: &[u8]) -> Result<Vec<u8>, SuciError> {
-    match &key.0 {
-        Public::A(home) => {
-            use x25519_dalek::{PublicKey, StaticSecret};
-            // The secret of this one concealment. It is drawn here, and
-            // not by `EphemeralSecret::random`, so that a failure of the
-            // system's random number generator is an error and not a panic
-            let mut seed = Zeroizing::new([0u8; 32]);
-            getrandom::fill(seed.as_mut()).map_err(|_| SuciError::RandomSource)?;
-            let secret = StaticSecret::from(*seed);
-            let ephemeral = PublicKey::from(&secret);
-            let shared = secret.diffie_hellman(&PublicKey::from(*home));
-            // A point of small order gives the same secret to everyone
-            if !shared.was_contributory() {
-                return Err(SuciError::InvalidKey);
-            }
-            let keys = KeyingData::new(shared.as_bytes(), ephemeral.as_bytes());
-            Ok(scheme_output(&keys, ephemeral.as_bytes(), plaintext))
+/// scheme output of the profile of `key`, with the ephemeral key
+/// `ephemeral`, or a fresh one when it is `None`.
+pub(super) fn conceal(
+    key: &HomeNetworkPublicKey,
+    ephemeral: Option<&EphemeralPrivateKey>,
+    plaintext: &[u8],
+) -> Result<Vec<u8>, SuciError> {
+    let drawn;
+    let ephemeral = match ephemeral {
+        Some(ephemeral) => ephemeral,
+        None => {
+            drawn = EphemeralPrivateKey::drawn(key)?;
+            &drawn
         }
-        Public::B(home) => {
-            use p256::ecdh::EphemeralSecret;
-            use p256::elliptic_curve::Generate;
-            use p256::elliptic_curve::sec1::ToSec1Point;
-            let secret = EphemeralSecret::try_generate().map_err(|_| SuciError::RandomSource)?;
-            // Profile B compresses the point, which is also SharedInfo1
-            let ephemeral = secret.public_key().to_sec1_point(true);
-            let shared = secret.diffie_hellman(home);
-            let keys = KeyingData::new(shared.raw_secret_bytes().as_slice(), ephemeral.as_bytes());
-            Ok(scheme_output(&keys, ephemeral.as_bytes(), plaintext))
-        }
-    }
+    };
+    let shared = ephemeral.shared_secret(key)?;
+    let public = ephemeral.public_key();
+    let keys = KeyingData::new(shared.as_octets(), &public);
+    Ok(scheme_output(&keys, &public, plaintext))
 }
 
 /// De-conceal the scheme output of the profile of `key`: the plaintext,

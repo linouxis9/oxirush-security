@@ -18,7 +18,7 @@
 
 mod ecies;
 
-pub use ecies::{HomeNetworkPrivateKey, HomeNetworkPublicKey};
+pub use ecies::{EphemeralPrivateKey, HomeNetworkPrivateKey, HomeNetworkPublicKey, SharedSecret};
 
 use crate::common::wipe;
 use alloc::{format, vec::Vec};
@@ -43,6 +43,43 @@ pub enum Protection<'a> {
         /// The home network public key.
         key: &'a HomeNetworkPublicKey,
     },
+    /// With ECIES, by the profile of the key, and with the ephemeral key
+    /// that the caller gives in place of a fresh one: the SUCI that the
+    /// caller knows in advance, for a test. A UE draws a fresh key for each
+    /// SUCI. An ephemeral key of another profile than the home network
+    /// public key is [`SuciError::WrongKeyType`].
+    EciesWithEphemeral {
+        /// The home network public key identifier that the home network
+        /// gave the key, 1 to 254.
+        key_id: u8,
+        /// The home network public key.
+        key: &'a HomeNetworkPublicKey,
+        /// The ephemeral private key of this concealment.
+        ephemeral: &'a EphemeralPrivateKey,
+    },
+}
+
+impl<'a> Protection<'a> {
+    /// The key identifier, the home network public key and the ephemeral
+    /// key, if one is given, of a protection by ECIES; `None` for the null
+    /// scheme.
+    fn ecies(
+        self,
+    ) -> Option<(
+        u8,
+        &'a HomeNetworkPublicKey,
+        Option<&'a EphemeralPrivateKey>,
+    )> {
+        match self {
+            Self::Null => None,
+            Self::Ecies { key_id, key } => Some((key_id, key, None)),
+            Self::EciesWithEphemeral {
+                key_id,
+                key,
+                ephemeral,
+            } => Some((key_id, key, Some(ephemeral))),
+        }
+    }
 }
 
 /// Why a SUCI was not read, concealed or de-concealed.
@@ -284,12 +321,12 @@ pub fn conceal_imsi(
     wipe::suci(|| {
         let clear =
             ImsiSuci::null(plmn, routing_indicator, msin).map_err(|_| SuciError::Identity)?;
-        match protection {
-            Protection::Null => Ok(Suci::Imsi(clear)),
-            Protection::Ecies { key_id, key } => {
+        match protection.ecies() {
+            None => Ok(Suci::Imsi(clear)),
+            Some((key_id, key, ephemeral)) => {
                 // The MSIN in BCD is the plaintext (TS 33.501 Annex C.3.1)
                 let bcd = tbcd::encode(msin).map_err(|_| SuciError::Identity)?;
-                let output = protect(key_id, key, &bcd)?;
+                let output = protect(key_id, key, ephemeral, &bcd)?;
                 let routing = routing_indicator;
                 let suci = ImsiSuci::concealed(plmn, routing, key.scheme(), key_id, output)?;
                 Ok(Suci::Imsi(suci))
@@ -327,15 +364,13 @@ pub fn conceal_nai(
             _ => SuciError::Nai(error),
         };
         let clear = NaiSuci::null(kind, routing_indicator, username, realm).map_err(refused)?;
-        match protection {
-            Protection::Null => Ok(Suci::Nai(clear)),
-            Protection::Ecies { .. } if kind != SupiType::NetworkSpecific => {
-                Err(SuciError::NullSchemeRequired)
-            }
+        match protection.ecies() {
+            None => Ok(Suci::Nai(clear)),
+            Some(_) if kind != SupiType::NetworkSpecific => Err(SuciError::NullSchemeRequired),
             // A scheme output without ciphertext is none
-            Protection::Ecies { .. } if username.is_empty() => Err(SuciError::Identity),
-            Protection::Ecies { key_id, key } => {
-                let output = protect(key_id, key, username.as_bytes())?;
+            Some(_) if username.is_empty() => Err(SuciError::Identity),
+            Some((key_id, key, ephemeral)) => {
+                let output = protect(key_id, key, ephemeral, username.as_bytes())?;
                 let (routing, scheme) = (routing_indicator, key.scheme());
                 let suci = NaiSuci::concealed(kind, routing, scheme, key_id, output, realm)?;
                 Ok(Suci::Nai(suci))
@@ -345,12 +380,17 @@ pub fn conceal_nai(
 }
 
 /// The scheme output of a plaintext under a key and its identifier.
-fn protect(key_id: u8, key: &HomeNetworkPublicKey, plaintext: &[u8]) -> Result<Vec<u8>, SuciError> {
+fn protect(
+    key_id: u8,
+    key: &HomeNetworkPublicKey,
+    ephemeral: Option<&EphemeralPrivateKey>,
+    plaintext: &[u8],
+) -> Result<Vec<u8>, SuciError> {
     // Before a key is drawn for an identifier that no SUCI has
     if matches!(key_id, 0 | 255) {
         return Err(SuciError::KeyIdentifier(key_id));
     }
-    ecies::conceal(key, plaintext)
+    ecies::conceal(key, ephemeral, plaintext)
 }
 
 /// The SUPI of what the protection scheme of `suci` concealed.
@@ -751,7 +791,7 @@ mod tests {
         );
 
         // A plaintext that is no MSIN, under a tag that is right
-        let not_digits = super::ecies::conceal(&public_a(), &[0xab, 0xcd]).unwrap();
+        let not_digits = super::ecies::conceal(&public_a(), None, &[0xab, 0xcd]).unwrap();
         assert_eq!(
             read_suci(&identity(1, 1, &not_digits))
                 .unwrap()
@@ -759,7 +799,8 @@ mod tests {
             Err(SuciError::Plaintext)
         );
         // An MSIN that makes an IMSI of more than fifteen digits
-        let too_long = super::ecies::conceal(&public_a(), &[0x21, 0x43, 0x65, 0x87, 0x09, 0xf1]);
+        let too_long =
+            super::ecies::conceal(&public_a(), None, &[0x21, 0x43, 0x65, 0x87, 0x09, 0xf1]);
         assert_eq!(
             read_suci(&identity(1, 1, &too_long.unwrap()))
                 .unwrap()
@@ -1061,12 +1102,45 @@ mod tests {
         assert_eq!(hex::encode(steps.mac_tag), mac_tag.to_lowercase());
     }
 
+    /// One data set of Annex C.4 through the public forms: the ephemeral
+    /// public key and the shared secret of the ephemeral private key, the
+    /// keying data step by step, and, for an IMSI, the scheme output of the
+    /// concealment with that ephemeral key.
+    fn check_annex_c4_set(
+        home: &HomeNetworkPublicKey,
+        ephemeral: &EphemeralPrivateKey,
+        [ephemeral_public_key, shared_key]: [&str; 2],
+        steps: [&str; 6],
+    ) {
+        let public = ephemeral.public_key();
+        assert_eq!(hex::encode(&public), ephemeral_public_key.to_lowercase());
+        let shared = ephemeral.shared_secret(home).unwrap();
+        assert_eq!(hex::encode(shared.as_octets()), shared_key.to_lowercase());
+        check_annex_c4(shared.as_octets(), &public, steps);
+        // The IMSI-based sets conceal the MSIN 001002086
+        if steps[3] == "00012080f6" || steps[3] == "00012080F6" {
+            let protection = Protection::EciesWithEphemeral {
+                key_id: 27,
+                key: home,
+                ephemeral,
+            };
+            let routing = RoutingIndicator::default();
+            let suci = conceal_imsi(plmn("274", "012"), "001002086", routing, protection).unwrap();
+            let Suci::Imsi(suci) = suci else {
+                panic!("an IMSI is concealed as an IMSI")
+            };
+            let expected = [ephemeral_public_key, steps[4], steps[5]]
+                .concat()
+                .to_lowercase();
+            assert_eq!(hex::encode(suci.concealed_output().unwrap()), expected);
+        }
+    }
+
     #[test]
     fn annex_c4_profile_a_intermediate_values() {
-        use x25519_dalek::{PublicKey, StaticSecret};
-
-        let home_network_public_key =
-            PublicKey::from(<[u8; 32]>::try_from(hex::decode(PROFILE_A_PUB).unwrap()).unwrap());
+        let home = HomeNetworkPublicKey::profile_a(
+            &<[u8; 32]>::try_from(hex::decode(PROFILE_A_PUB).unwrap()).unwrap(),
+        );
         for (ephemeral_private_key, ephemeral_public_key, shared_key, steps) in [
             // C.4.3.1, IMSI-based SUPI.
             (
@@ -1098,27 +1172,15 @@ mod tests {
                 ],
             ),
         ] {
-            let secret = StaticSecret::from(
-                <[u8; 32]>::try_from(hex::decode(ephemeral_private_key).unwrap()).unwrap(),
-            );
-            let public = PublicKey::from(&secret);
-            assert_eq!(
-                hex::encode(public.as_bytes()),
-                ephemeral_public_key.to_lowercase()
-            );
-            let shared = secret.diffie_hellman(&home_network_public_key);
-            assert_eq!(hex::encode(shared.as_bytes()), shared_key.to_lowercase());
-            check_annex_c4(shared.as_bytes(), public.as_bytes(), steps);
+            let octets = <[u8; 32]>::try_from(hex::decode(ephemeral_private_key).unwrap()).unwrap();
+            let ephemeral = EphemeralPrivateKey::profile_a(&octets);
+            check_annex_c4_set(&home, &ephemeral, [ephemeral_public_key, shared_key], steps);
         }
     }
 
     #[test]
     fn annex_c4_profile_b_intermediate_values() {
-        use p256::elliptic_curve::sec1::ToSec1Point;
-        use p256::{PublicKey, SecretKey};
-
-        let home_network_public_key =
-            PublicKey::from_sec1_bytes(&hex::decode(PROFILE_B_PUB).unwrap()).unwrap();
+        let home = HomeNetworkPublicKey::profile_b(&hex::decode(PROFILE_B_PUB).unwrap()).unwrap();
         for (ephemeral_private_key, ephemeral_public_key, shared_key, steps) in [
             // C.4.4.1, IMSI-based SUPI.
             (
@@ -1149,24 +1211,66 @@ mod tests {
                 ],
             ),
         ] {
-            let secret =
-                SecretKey::from_slice(&hex::decode(ephemeral_private_key).unwrap()).unwrap();
-            // Profile B applies point compression to the ephemeral public
-            // key, and that octet string is SharedInfo1 of the KDF.
-            let public = secret.public_key().to_sec1_point(true);
+            let octets = <[u8; 32]>::try_from(hex::decode(ephemeral_private_key).unwrap()).unwrap();
+            // Profile B compresses the ephemeral public key, and that octet
+            // string is SharedInfo1 of the KDF
+            let ephemeral = EphemeralPrivateKey::profile_b(&octets).unwrap();
+            check_annex_c4_set(&home, &ephemeral, [ephemeral_public_key, shared_key], steps);
+        }
+    }
+
+    #[test]
+    fn an_ephemeral_key_of_another_profile_is_refused() {
+        let home = public_a();
+        let ephemeral = EphemeralPrivateKey::profile_b(&[7; 32]).unwrap();
+        let wrong = SuciError::WrongKeyType {
+            suci: ProtectionScheme::PROFILE_A,
+            key: ProtectionScheme::PROFILE_B,
+        };
+        assert_eq!(ephemeral.shared_secret(&home).unwrap_err(), wrong);
+        let protection = Protection::EciesWithEphemeral {
+            key_id: 1,
+            key: &home,
+            ephemeral: &ephemeral,
+        };
+        let routing = RoutingIndicator::default();
+        assert_eq!(
+            conceal_imsi(plmn("208", "93"), "0000000001", routing, protection),
+            Err(wrong)
+        );
+        assert_eq!(
+            format!("{ephemeral:?}"),
+            "EphemeralPrivateKey(ProtectionScheme(2: profile B), ..)"
+        );
+    }
+
+    #[test]
+    fn the_concealment_with_a_given_ephemeral_key_is_de_concealed_and_repeats() {
+        for (private, ephemeral) in [
+            (private_a(), EphemeralPrivateKey::profile_a(&[9; 32])),
+            (
+                private_b(),
+                EphemeralPrivateKey::profile_b(&[9; 32]).unwrap(),
+            ),
+        ] {
+            let home = private.public_key();
+            let protection = Protection::EciesWithEphemeral {
+                key_id: 5,
+                key: &home,
+                ephemeral: &ephemeral,
+            };
+            let routing = RoutingIndicator::default();
+            let first = conceal_imsi(plmn("208", "93"), "0000000001", routing, protection).unwrap();
+            let again = conceal_imsi(plmn("208", "93"), "0000000001", routing, protection).unwrap();
+            assert_eq!(first, again);
             assert_eq!(
-                hex::encode(public.as_bytes()),
-                ephemeral_public_key.to_lowercase()
+                deconceal(&first, Some(&private)).unwrap().to_string(),
+                "imsi-208930000000001"
             );
-            let shared = p256::elliptic_curve::ecdh::diffie_hellman(
-                secret.to_nonzero_scalar(),
-                home_network_public_key.as_affine(),
-            );
-            assert_eq!(
-                hex::encode(shared.raw_secret_bytes()),
-                shared_key.to_lowercase()
-            );
-            check_annex_c4(shared.raw_secret_bytes(), public.as_bytes(), steps);
+            // A NAI too
+            let supi = Supi::network_specific("sensor-17@example.net").unwrap();
+            let suci = conceal_nai(&supi, routing, protection).unwrap();
+            assert_eq!(deconceal(&suci, Some(&private)).unwrap(), supi);
         }
     }
 }

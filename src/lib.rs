@@ -131,9 +131,10 @@
 //! they cipher and ignore them for a MAC.
 //!
 //! Concealment draws a fresh ephemeral key, so two SUCIs of one SUPI
-//! differ. Profile B always compresses the point (TS 33.501 Annex C.3.4),
-//! and de-concealment refuses an uncompressed ephemeral point, as
-//! TS 33.514 §4.2.1.3 requires.
+//! differ, unless the caller gives the ephemeral key
+//! (`Protection::EciesWithEphemeral`), as a test of a SIDF does. Profile B
+//! always compresses the point (TS 33.501 Annex C.3.4), and de-concealment
+//! refuses an uncompressed ephemeral point, as TS 33.514 §4.2.1.3 requires.
 //!
 //! # Inputs and errors
 //!
