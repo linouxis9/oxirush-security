@@ -406,4 +406,8 @@ jobs:
       # No cache: its action looks for build directories under `tests/` of
       # the unpacked package, and reports each one that is missing as an
       # error of the job
-      - run: cargo publish --dry-run
+      # oxirush-utils 0.6.0 is not on crates.io yet, and [patch] does not
+      # apply to a package: until its release, the package is made without
+      # its lockfile and is not built. Once it is there, this step is
+      # `cargo publish --dry-run` again.
+      - run: cargo package --locked --no-verify --exclude-lockfile
