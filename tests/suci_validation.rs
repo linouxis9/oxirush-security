@@ -89,7 +89,7 @@ fn annex_c4_profile_a() -> Vec<u8> {
 /// derivation of KAMF.
 ///
 /// KSEAF and KAMF are those that Open5GS and Python's `hmac` give for the
-/// IMSI of Annex C.4, as the second review of this crate recorded them.
+/// IMSI of Annex C.4, computed apart from this crate.
 /// The SUPI goes from the de-concealment to the derivation as it is: the
 /// `imsi-` of its text is not part of what is hashed (TS 33.501
 /// Annex A.7.0).
