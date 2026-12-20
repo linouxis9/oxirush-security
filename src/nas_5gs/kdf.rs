@@ -1127,9 +1127,9 @@ mod tests {
     ///
     /// The keys are those that Open5GS (`ogs_kdf_kausf_5gs`,
     /// `ogs_kdf_kseaf`, `ogs_kdf_kamf`, v2.7.6) and Python's `hmac` give
-    /// for the IMSI 274012001002086 of TS 33.501 Annex C.4, as the second
-    /// review of this crate recorded them. 0.2.0 took the SUPI as a
-    /// string, and gave another KAMF for `imsi-274012001002086`.
+    /// for the IMSI 274012001002086 of TS 33.501 Annex C.4, computed apart
+    /// from this crate. 0.2.0 took the SUPI as a string, and gave another
+    /// KAMF for `imsi-274012001002086`.
     #[cfg(feature = "alloc")]
     #[test]
     fn kamf_takes_the_identity_of_a_supi_in_either_form() {
