@@ -1516,7 +1516,7 @@ fn suci(cases: &mut Cases) {
         EphemeralPrivateKey, HomeNetworkPrivateKey, Protection, conceal_imsi, conceal_nai,
         deconceal,
     };
-    use oxirush_security::identity::{NaiSuci, RoutingIndicator, Suci};
+    use oxirush_security::identity::{NaiSuci, ProtectionScheme, RoutingIndicator, Suci};
     let h = |hexadecimal: &str| hex::decode(hexadecimal).expect("hexadecimal digits");
     let plmn = Plmn::new("274", "012").expect("an MCC and an MNC");
     let identity = |scheme: u8, output: &str| -> &'static [u8] {
@@ -1569,6 +1569,19 @@ fn suci(cases: &mut Cases) {
         move || {
             crate::here();
             let value = spare(HomeNetworkPrivateKey::profile_a(black_box(octets_a)));
+            crate::owned(&value);
+        },
+    );
+    cases.add(
+        "HomeNetworkPrivateKey::from_slice, Profile A",
+        1,
+        of_key.clone(),
+        move || {
+            crate::here();
+            let value = spare(HomeNetworkPrivateKey::from_slice(
+                ProtectionScheme::PROFILE_A,
+                black_box(octets_a),
+            ));
             crate::owned(&value);
         },
     );
@@ -1666,6 +1679,19 @@ fn suci(cases: &mut Cases) {
         },
     );
     cases.add(
+        "EphemeralPrivateKey::from_slice, Profile A",
+        1,
+        of_ephemeral.clone(),
+        move || {
+            crate::here();
+            let value = spare(EphemeralPrivateKey::from_slice(
+                ProtectionScheme::PROFILE_A,
+                black_box(ephemeral_octets_a),
+            ));
+            crate::owned(&value);
+        },
+    );
+    cases.add(
         "EphemeralPrivateKey::public_key, Profile A",
         1,
         of_ephemeral,
@@ -1731,6 +1757,19 @@ fn suci(cases: &mut Cases) {
         move || {
             crate::here();
             let value = spare(HomeNetworkPrivateKey::profile_b(black_box(octets_b)));
+            crate::owned(&value);
+        },
+    );
+    cases.add(
+        "HomeNetworkPrivateKey::from_slice, Profile B",
+        1,
+        of_key.clone(),
+        move || {
+            crate::here();
+            let value = spare(HomeNetworkPrivateKey::from_slice(
+                ProtectionScheme::PROFILE_B,
+                black_box(octets_b),
+            ));
             crate::owned(&value);
         },
     );
@@ -1815,6 +1854,19 @@ fn suci(cases: &mut Cases) {
         },
     );
     cases.add(
+        "EphemeralPrivateKey::from_slice, Profile B",
+        1,
+        of_ephemeral.clone(),
+        move || {
+            crate::here();
+            let value = spare(EphemeralPrivateKey::from_slice(
+                ProtectionScheme::PROFILE_B,
+                black_box(ephemeral_octets_b),
+            ));
+            crate::owned(&value);
+        },
+    );
+    cases.add(
         "EphemeralPrivateKey::public_key, Profile B",
         1,
         of_ephemeral,
@@ -1881,7 +1933,8 @@ const WITHOUT_A_KEY: &str = "
     Amf::separation_bit Autn::sqn_xor_ak Constants::new Milenage::constants
     Sqn::from_seq_ind Sqn::get Sqn::ind Sqn::seq
     EphemeralPrivateKey::scheme HomeNetworkPrivateKey::scheme
-    HomeNetworkPublicKey::profile_a HomeNetworkPublicKey::profile_b
+    HomeNetworkPublicKey::from_slice HomeNetworkPublicKey::profile_a
+    HomeNetworkPublicKey::profile_b
     HomeNetworkPublicKey::scheme HomeNetworkPublicKey::to_octets
     CipherJob::new CipherJob::bits MacJob::new MacJob::bits MacJob::mac
     CipheringContext::algorithm CipheringContext::job CipheringContext::job_bits

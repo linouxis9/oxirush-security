@@ -288,9 +288,6 @@ fn profile_b_takes_a_compressed_or_an_uncompressed_home_network_key_only() {
         format!("05{x}"),
         // The point at infinity.
         "00".to_owned(),
-        // A tag that does not go with the length.
-        format!("04{x}"),
-        format!("02{x}{y}"),
         // x and y without a tag, and the key of Profile A.
         format!("{x}{y}"),
         PROFILE_A_PUBLIC.to_owned(),
@@ -300,6 +297,14 @@ fn profile_b_takes_a_compressed_or_an_uncompressed_home_network_key_only() {
         assert_eq!(
             HomeNetworkPublicKey::profile_b(&hex::decode(&refused).unwrap()),
             Err(SuciError::InvalidKey),
+            "{refused}"
+        );
+    }
+    // A tag that does not go with the length.
+    for (refused, expected, got) in [(format!("04{x}"), 65, 33), (format!("02{x}{y}"), 33, 65)] {
+        assert_eq!(
+            HomeNetworkPublicKey::profile_b(&hex::decode(&refused).unwrap()),
+            Err(SuciError::InvalidKeyLength { expected, got }),
             "{refused}"
         );
     }

@@ -8,6 +8,8 @@
   of MNC.
 - `nas_5gs::EphemeralPrivateKey` and `Protection::EciesWithEphemeral`: conceal a SUCI with
   a key that you choose, for a test with a known result.
+- `from_slice()` for `HomeNetworkPrivateKey`, `HomeNetworkPublicKey` and
+  `EphemeralPrivateKey`: a key of a profile from a slice, with an error for a wrong length.
 - `EphemeralPrivateKey::shared_secret()`: the `SharedSecret` with a home network key.
 - `wiped()`: clears the stack and the registers after code of your own that moves keys.
 

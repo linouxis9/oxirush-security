@@ -38,6 +38,23 @@ pub(super) const PROFILE_B_PUBLIC_KEY_LEN: usize = 33;
 /// A private key of the home network, which reads the SUCIs of one profile.
 ///
 /// It is wiped when it is dropped, and `{:?}` shows only its profile.
+///
+/// # Examples
+///
+/// ```
+/// use oxirush_security::identity::ProtectionScheme;
+/// use oxirush_security::nas_5gs::HomeNetworkPrivateKey;
+///
+/// // A key of TS 33.501 Annex C.4.3, as a configuration file has it
+/// let (profile, key) = (1, "c53c22208b61860b06c62e5406a7b330c2b577aa5558981510d128247d38bd1d");
+/// let scheme = ProtectionScheme::new(profile)?;
+/// let private_key = HomeNetworkPrivateKey::from_slice(scheme, &hex::decode(key)?)?;
+///
+/// let public_key = private_key.public_key().to_octets();
+/// let expected = "5a8d38864820197c3394b92613b20b91633cbd897119273bf8e4a6f4eec0a650";
+/// assert_eq!(hex::encode(public_key), expected);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct HomeNetworkPrivateKey(Private);
 
 enum Private {
@@ -45,10 +62,38 @@ enum Private {
     B(p256::SecretKey),
 }
 
+// The caller clears the stack.
+impl Private {
+    fn profile_a(octets: &[u8; 32]) -> Self {
+        Self::A(x25519_dalek::StaticSecret::from(*octets))
+    }
+
+    fn profile_b(octets: &[u8; 32]) -> Result<Self, SuciError> {
+        match p256::SecretKey::from_bytes(octets.into()) {
+            Ok(key) => Ok(Self::B(key)),
+            Err(_) => Err(SuciError::InvalidKey),
+        }
+    }
+
+    fn from_slice(scheme: ProtectionScheme, octets: &[u8]) -> Result<Self, SuciError> {
+        match scheme {
+            ProtectionScheme::PROFILE_A => Ok(Self::profile_a(key_octets(octets)?)),
+            ProtectionScheme::PROFILE_B => Self::profile_b(key_octets(octets)?),
+            _ => Err(SuciError::InvalidKey),
+        }
+    }
+}
+
+fn key_octets(octets: &[u8]) -> Result<&[u8; 32], SuciError> {
+    let got = octets.len();
+    let expected = 32;
+    (octets.try_into()).map_err(|_| SuciError::InvalidKeyLength { expected, got })
+}
+
 impl HomeNetworkPrivateKey {
     /// Creates a key of Profile A from the 32 octets of an X25519 private key.
     pub fn profile_a(octets: &[u8; 32]) -> Self {
-        wipe::suci(|| Self(Private::A(x25519_dalek::StaticSecret::from(*octets))))
+        wipe::suci(|| Self(Private::profile_a(octets)))
     }
 
     /// Creates a key of Profile B from the 32 octets of a secp256r1 private
@@ -59,10 +104,20 @@ impl HomeNetworkPrivateKey {
     /// [`InvalidKey`](SuciError::InvalidKey) if the number is zero, or not
     /// below the order of the curve.
     pub fn profile_b(octets: &[u8; 32]) -> Result<Self, SuciError> {
-        wipe::suci(|| match p256::SecretKey::from_bytes(octets.into()) {
-            Ok(key) => Ok(Self(Private::B(key))),
-            Err(_) => Err(SuciError::InvalidKey),
-        })
+        wipe::suci(|| Private::profile_b(octets).map(Self))
+    }
+
+    /// Creates a key of the profile `scheme` from a slice, for example from a
+    /// configuration file.
+    ///
+    /// # Errors
+    ///
+    /// - [`InvalidKeyLength`](SuciError::InvalidKeyLength): `octets` is not 32
+    ///   octets long.
+    /// - [`InvalidKey`](SuciError::InvalidKey): `scheme` is not a profile, or
+    ///   the key is not valid for it. See [`profile_b`](Self::profile_b).
+    pub fn from_slice(scheme: ProtectionScheme, octets: &[u8]) -> Result<Self, SuciError> {
+        wipe::suci(|| Private::from_slice(scheme, octets).map(Self))
     }
 
     /// Returns the profile: [`ProtectionScheme::PROFILE_A`] or
@@ -115,17 +170,42 @@ impl HomeNetworkPublicKey {
     ///
     /// # Errors
     ///
-    /// [`InvalidKey`](SuciError::InvalidKey) if `sec1` has another form, or is
-    /// not a point of the curve.
+    /// - [`InvalidKeyLength`](SuciError::InvalidKeyLength): `sec1` has not the
+    ///   length of the form that its first octet names.
+    /// - [`InvalidKey`](SuciError::InvalidKey): `sec1` has another form, or is
+    ///   not a point of the curve.
     pub fn profile_b(sec1: &[u8]) -> Result<Self, SuciError> {
         // p256 would also decode the other encodings of SEC 1, such as tag
         // 0x05.
-        let known = matches!(
-            (sec1.first(), sec1.len()),
-            (Some(0x02 | 0x03), 33) | (Some(0x04), 65)
-        );
+        let expected = match sec1.first() {
+            Some(0x02 | 0x03) => PROFILE_B_PUBLIC_KEY_LEN,
+            Some(0x04) => 65,
+            _ => return Err(SuciError::InvalidKey),
+        };
+        let got = sec1.len();
+        if got != expected {
+            return Err(SuciError::InvalidKeyLength { expected, got });
+        }
         match p256::PublicKey::from_sec1_bytes(sec1) {
-            Ok(key) if known => Ok(Self(Public::B(key))),
+            Ok(key) => Ok(Self(Public::B(key))),
+            Err(_) => Err(SuciError::InvalidKey),
+        }
+    }
+
+    /// Creates a key of the profile `scheme` from a slice, for example from a
+    /// configuration file.
+    ///
+    /// # Errors
+    ///
+    /// - [`InvalidKeyLength`](SuciError::InvalidKeyLength): `octets` is not 32
+    ///   octets long for Profile A. For Profile B, see
+    ///   [`profile_b`](Self::profile_b).
+    /// - [`InvalidKey`](SuciError::InvalidKey): `scheme` is not a profile, or
+    ///   `octets` is not a key of it.
+    pub fn from_slice(scheme: ProtectionScheme, octets: &[u8]) -> Result<Self, SuciError> {
+        match scheme {
+            ProtectionScheme::PROFILE_A => Ok(Self::profile_a(key_octets(octets)?)),
+            ProtectionScheme::PROFILE_B => Self::profile_b(octets),
             _ => Err(SuciError::InvalidKey),
         }
     }
@@ -202,7 +282,7 @@ pub struct EphemeralPrivateKey(Private);
 impl EphemeralPrivateKey {
     /// Creates a key of Profile A from the 32 octets of an X25519 private key.
     pub fn profile_a(octets: &[u8; 32]) -> Self {
-        wipe::suci(|| Self(Private::A(x25519_dalek::StaticSecret::from(*octets))))
+        wipe::suci(|| Self(Private::profile_a(octets)))
     }
 
     /// Creates a key of Profile B from the 32 octets of a secp256r1 private
@@ -213,10 +293,20 @@ impl EphemeralPrivateKey {
     /// [`InvalidKey`](SuciError::InvalidKey) if the number is zero, or not
     /// below the order of the curve.
     pub fn profile_b(octets: &[u8; 32]) -> Result<Self, SuciError> {
-        wipe::suci(|| match p256::SecretKey::from_bytes(octets.into()) {
-            Ok(key) => Ok(Self(Private::B(key))),
-            Err(_) => Err(SuciError::InvalidKey),
-        })
+        wipe::suci(|| Private::profile_b(octets).map(Self))
+    }
+
+    /// Creates a key of the profile `scheme` from a slice, for example from a
+    /// configuration file.
+    ///
+    /// # Errors
+    ///
+    /// - [`InvalidKeyLength`](SuciError::InvalidKeyLength): `octets` is not 32
+    ///   octets long.
+    /// - [`InvalidKey`](SuciError::InvalidKey): `scheme` is not a profile, or
+    ///   the key is not valid for it. See [`profile_b`](Self::profile_b).
+    pub fn from_slice(scheme: ProtectionScheme, octets: &[u8]) -> Result<Self, SuciError> {
+        wipe::suci(|| Private::from_slice(scheme, octets).map(Self))
     }
 
     // Draws a key of the profile of `home`.
@@ -589,6 +679,63 @@ pub(super) mod tests {
                 HomeNetworkPublicKey::profile_b(other),
                 Err(SuciError::InvalidKey),
                 "{other:02x?}"
+            );
+        }
+        // Each form with an octet less
+        for (form, expected) in [(&compressed[..], 33), (uncompressed.as_bytes(), 65)] {
+            let got = expected - 1;
+            assert_eq!(
+                HomeNetworkPublicKey::profile_b(&form[..got]),
+                Err(SuciError::InvalidKeyLength { expected, got })
+            );
+        }
+    }
+
+    #[test]
+    fn a_key_from_a_slice_is_the_key_of_its_profile() {
+        let (a, b) = (ProtectionScheme::PROFILE_A, ProtectionScheme::PROFILE_B);
+        let octets = [0x42; 32];
+        let home_a = HomeNetworkPrivateKey::profile_a(&octets).public_key();
+        let home_b = HomeNetworkPrivateKey::profile_b(&octets)
+            .unwrap()
+            .public_key();
+        for (scheme, public) in [(a, &home_a), (b, &home_b)] {
+            let private = HomeNetworkPrivateKey::from_slice(scheme, &octets).unwrap();
+            assert_eq!(&private.public_key(), public);
+            let ephemeral = EphemeralPrivateKey::from_slice(scheme, &octets).unwrap();
+            assert_eq!(ephemeral.public_key(), public.to_octets());
+            assert_eq!(
+                HomeNetworkPublicKey::from_slice(scheme, &public.to_octets()).as_ref(),
+                Ok(public)
+            );
+
+            let short = HomeNetworkPrivateKey::from_slice(scheme, &octets[1..]).unwrap_err();
+            assert_eq!(
+                short.to_string(),
+                "invalid ECIES key: expected 32 octets, found 31"
+            );
+            assert_eq!(
+                EphemeralPrivateKey::from_slice(scheme, &octets[1..]).unwrap_err(),
+                short
+            );
+        }
+        let short = HomeNetworkPublicKey::from_slice(a, &octets[1..]);
+        let (expected, got) = (32, 31);
+        assert_eq!(short, Err(SuciError::InvalidKeyLength { expected, got }));
+        // A scheme that has no key, and a number that is no key of its profile
+        for (scheme, octets) in [(ProtectionScheme::NULL, [0x42; 32]), (b, [0; 32])] {
+            let error = HomeNetworkPrivateKey::from_slice(scheme, &octets).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                "invalid ECIES key: expected a valid key of Profile A or Profile B"
+            );
+            assert_eq!(
+                HomeNetworkPublicKey::from_slice(scheme, &octets),
+                Err(error)
+            );
+            assert_eq!(
+                EphemeralPrivateKey::from_slice(scheme, &octets).unwrap_err(),
+                error
             );
         }
     }

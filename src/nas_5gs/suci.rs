@@ -141,8 +141,15 @@ pub enum SuciError {
     /// The MAC tag is right, but the plaintext is not an identity of the SUPI
     /// type.
     Plaintext,
-    /// The home network key is not valid for its profile.
+    /// A key is not valid for its profile.
     InvalidKey,
+    /// A key has the wrong number of octets.
+    InvalidKeyLength {
+        /// The number of octets of such a key.
+        expected: usize,
+        /// The number of octets given.
+        got: usize,
+    },
     /// The identity cannot be concealed. The error says why.
     Identity(identity::Error),
     /// The random number generator of the system failed.
@@ -193,7 +200,13 @@ impl fmt::Display for SuciError {
             Self::Plaintext => {
                 f.write_str("invalid plaintext: expected an identity of the SUPI type")
             }
-            Self::InvalidKey => f.write_str("invalid home network key"),
+            Self::InvalidKey => {
+                f.write_str("invalid ECIES key: expected a valid key of Profile A or Profile B")
+            }
+            Self::InvalidKeyLength { expected, got } => write!(
+                f,
+                "invalid ECIES key: expected {expected} octets, found {got}"
+            ),
             Self::RandomSource => f.write_str("the random number generator of the system failed"),
         }
     }
