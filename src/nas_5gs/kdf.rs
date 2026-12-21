@@ -322,8 +322,8 @@ pub fn compute_hxres_star(rand: &Rand, xres_star: &XresStar) -> HxresStar {
 ///
 /// `ul_nas_count` is the uplink [`NasCount`] of the message that led to the
 /// derivation, such as a SECURITY MODE COMPLETE or a SERVICE REQUEST. Use
-/// [`AccessKeyCount::Handover`] for an N2 handover with a new KAMF and for a
-/// handover from EPS.
+/// [`AccessKeyCount::HandoverWithNewKey`] for an N2 handover with a KAMF of
+/// [`derive_kamf_prime_handover`], and for a handover from EPS.
 ///
 /// # Examples
 ///
@@ -958,7 +958,7 @@ mod tests {
             hex::encode(kasme_ho.as_octets()),
             "c722847e47f812639563a633db6dead66f91771ee496f91aa9b229a2257a18b8"
         );
-        let kenb = derive_kenb(&kasme_ho, AccessKeyCount::Handover);
+        let kenb = derive_kenb(&kasme_ho, AccessKeyCount::HandoverWithNewKey);
         assert_eq!(
             hex::encode(kenb.as_octets()),
             "240e9bb04bf57fed420f6da4be255e6e142766cce260596b33b85c7a7f973aee"
@@ -995,7 +995,7 @@ mod tests {
             hex::encode(kamf_ho.as_octets()),
             "b8ef6f8a87d2ef16b0b40a9e3f71bdfd224b5f1e0e5a515e260132606767b357"
         );
-        let kgnb = derive_kgnb(&kamf_ho, AccessKeyCount::Handover);
+        let kgnb = derive_kgnb(&kamf_ho, AccessKeyCount::HandoverWithNewKey);
         assert_eq!(
             hex::encode(kgnb.as_octets()),
             "3ddf3673cdefc1fbe6befe4a0ee371efd0b22c9d7d93ed0467b85946584e011c"
@@ -1019,7 +1019,7 @@ mod tests {
         // Hop 1, to EPS: KASME' of the downlink 5G NAS COUNT, and the NH of
         // its NCC 2.
         let kasme = derive_mapped_kasme_handover(&kamf, count(0x0003_0201));
-        let kenb = derive_kenb(&kasme, AccessKeyCount::Handover);
+        let kenb = derive_kenb(&kasme, AccessKeyCount::HandoverWithNewKey);
         let nh_2 = derive_eps_nh(&kasme, &derive_eps_nh(&kasme, &kenb));
         // Hop 2, to 5GS: KAMF' of the next NH of the MME (NCC 3).
         let kamf_2 = derive_mapped_kamf_handover(&kasme, &derive_eps_nh(&kasme, &nh_2));
@@ -1030,7 +1030,7 @@ mod tests {
             hex::encode(kasme_3.as_octets()),
             "b258829e7dfdc27e3e7a59c536679d8d0912a1e9862a7d8bc63f75fb6a25f2c6"
         );
-        let kenb_3 = derive_kenb(&kasme_3, AccessKeyCount::Handover);
+        let kenb_3 = derive_kenb(&kasme_3, AccessKeyCount::HandoverWithNewKey);
         assert_eq!(
             hex::encode(kenb_3.as_octets()),
             "632b8dba3c48ea24ec1adb2ba52e7c13600057b9ab4de210d2991b537c180aa3"
@@ -1053,7 +1053,7 @@ mod tests {
             "2c0a600bbd57d8e01edd0b49c560c27729cea202ceb78a1ef88e90e44616d757"
         );
         assert_eq!(
-            hex::encode(derive_kgnb(&kamf_4, AccessKeyCount::Handover).as_octets()),
+            hex::encode(derive_kgnb(&kamf_4, AccessKeyCount::HandoverWithNewKey).as_octets()),
             "666955f12d7b4c8d10f15183a1e3a39e45e2c0f5d9e40a9925a31b001ed248f3"
         );
     }
@@ -1114,12 +1114,12 @@ mod tests {
     fn kgnb_accepts_all_ones_mobility_sentinel() {
         let kamf = KAmf::new(&counting());
         assert_eq!(
-            hex::encode(derive_kgnb(&kamf, AccessKeyCount::Handover).as_octets()),
+            hex::encode(derive_kgnb(&kamf, AccessKeyCount::HandoverWithNewKey).as_octets()),
             "ad824bf330fd0ac91c5bcffe66ac497d549711f555849c1114b06d969191d2df"
         );
         // 2^32 - 1 in the COUNT parameter, and the access type of 3GPP
         assert_eq!(
-            derive_kgnb(&kamf, AccessKeyCount::Handover),
+            derive_kgnb(&kamf, AccessKeyCount::HandoverWithNewKey),
             *kdf(
                 kamf.as_octets(),
                 &[0x6e, 0xff, 0xff, 0xff, 0xff, 0, 4, 0x01, 0, 1]

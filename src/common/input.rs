@@ -318,8 +318,8 @@ impl From<NasCount> for u32 {
 
 /// The COUNT that a KgNB or a KeNB is derived from.
 ///
-/// It is the uplink NAS COUNT of a message, or 2^32 - 1 at a handover. A
-/// [`NasCount`] converts into it.
+/// It is the uplink NAS COUNT of a message, or 2^32 - 1 if the handover itself
+/// brings a new key. A [`NasCount`] converts into it.
 ///
 /// # Examples
 ///
@@ -328,7 +328,7 @@ impl From<NasCount> for u32 {
 ///
 /// // A stored 32-bit value is one or the other, or an error
 /// assert_eq!(AccessKeyCount::try_from(7)?, AccessKeyCount::Nas(NasCount::new(7)?));
-/// assert_eq!(AccessKeyCount::try_from(u32::MAX)?, AccessKeyCount::Handover);
+/// assert_eq!(AccessKeyCount::try_from(u32::MAX)?, AccessKeyCount::HandoverWithNewKey);
 /// assert!(AccessKeyCount::try_from(1 << 24).is_err());
 /// # Ok::<(), SecurityError>(())
 /// ```
@@ -336,9 +336,17 @@ impl From<NasCount> for u32 {
 pub enum AccessKeyCount {
     /// The uplink NAS COUNT of the message that started the derivation.
     Nas(NasCount),
-    /// 2^32 - 1, which no message has: for an N2 handover with a new KAMF, a
-    /// handover between EPS and 5GS, or a handover from UTRAN or GERAN to EPS.
-    Handover,
+    /// 2^32 - 1, which no message has: for a KAMF or a KASME that the handover
+    /// itself brings.
+    ///
+    /// - An N2 handover with a KAMF of
+    ///   [`derive_kamf_prime_handover`](crate::nas_5gs::derive_kamf_prime_handover).
+    /// - A handover between EPS and 5GS.
+    /// - A handover from UTRAN or GERAN to EPS.
+    ///
+    /// If a SECURITY MODE COMMAND brought the new key before the handover, use
+    /// the NAS COUNT of its SECURITY MODE COMPLETE (TS 33.501 §6.9.2.3.3).
+    HandoverWithNewKey,
 }
 
 impl AccessKeyCount {
@@ -346,7 +354,7 @@ impl AccessKeyCount {
     pub const fn get(self) -> u32 {
         match self {
             Self::Nas(count) => count.get(),
-            Self::Handover => u32::MAX,
+            Self::HandoverWithNewKey => u32::MAX,
         }
     }
 }
@@ -362,7 +370,7 @@ impl TryFrom<u32> for AccessKeyCount {
 
     fn try_from(value: u32) -> Result<Self, SecurityError> {
         if value == u32::MAX {
-            Ok(Self::Handover)
+            Ok(Self::HandoverWithNewKey)
         } else {
             NasCount::new(value).map(Self::Nas)
         }
@@ -579,11 +587,11 @@ mod tests {
     #[test]
     fn access_key_count_is_a_nas_count_or_all_ones() {
         assert_eq!(AccessKeyCount::from(NasCount::MAX).get(), 0x00ff_ffff);
-        assert_eq!(AccessKeyCount::Handover.get(), u32::MAX);
-        assert_eq!(u32::from(AccessKeyCount::Handover), u32::MAX);
+        assert_eq!(AccessKeyCount::HandoverWithNewKey.get(), u32::MAX);
+        assert_eq!(u32::from(AccessKeyCount::HandoverWithNewKey), u32::MAX);
         assert_eq!(
             AccessKeyCount::try_from(u32::MAX),
-            Ok(AccessKeyCount::Handover)
+            Ok(AccessKeyCount::HandoverWithNewKey)
         );
         assert!(AccessKeyCount::try_from(u32::MAX - 1).is_err());
         assert!(AccessKeyCount::try_from(0x0100_0000).is_err());

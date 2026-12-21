@@ -89,7 +89,7 @@ pub fn derive_kasme(ck: &Ck, ik: &Ik, serving_network: Plmn, autn: &Autn) -> KAs
 /// if one came since the UE left idle mode. Otherwise it is that of the ATTACH
 /// REQUEST, SERVICE REQUEST or TRACKING AREA UPDATE REQUEST (TS 33.401
 /// §7.2.6.2, §7.2.7). For a handover from 5GS, UTRAN or GERAN, use
-/// [`AccessKeyCount::Handover`].
+/// [`AccessKeyCount::HandoverWithNewKey`].
 ///
 /// # Examples
 ///
@@ -246,7 +246,7 @@ pub fn derive_nas_token(kasme: &KAsme, ul_nas_count: NasCount) -> NasToken {
 /// Annex A.10).
 ///
 /// `nonce_mme` is the nonce of the MME, its first octet in the high 8 bits.
-/// Derive KeNB from the result with [`AccessKeyCount::Handover`].
+/// Derive KeNB from the result with [`AccessKeyCount::HandoverWithNewKey`].
 pub fn derive_kasme_handover(ck: &Ck, ik: &Ik, nonce_mme: u32) -> KAsme {
     wipe::derivation(|| {
         let nonce = nonce_mme.to_be_bytes();
@@ -579,7 +579,7 @@ mod tests {
             "62e9c027277cfbcea25a0af641e7accf"
         );
         assert_eq!(
-            hex::encode(derive_kenb(&kasme, AccessKeyCount::Handover).as_octets()),
+            hex::encode(derive_kenb(&kasme, AccessKeyCount::HandoverWithNewKey).as_octets()),
             "fe3156f5d68e325cb928061beace8637b064ce155ae1507fb5a44c4a08f19d69"
         );
     }

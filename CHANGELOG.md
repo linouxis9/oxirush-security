@@ -15,6 +15,8 @@
 
 - **Breaking:** `identity` is that of oxirush-utils 0.6. Update your other dependencies on
   oxirush-utils together.
+- **Breaking:** `AccessKeyCount::Handover` is `AccessKeyCount::HandoverWithNewKey`: the COUNT
+  2^32 - 1 is only for a KAMF or a KASME that the handover itself brings.
 
 - The text of each error is shorter and has one form: `invalid K: expected 16 octets,
   found 15`.

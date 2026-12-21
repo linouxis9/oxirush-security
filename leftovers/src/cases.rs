@@ -929,7 +929,7 @@ fn derivations(cases: &mut Cases) {
     of!(
         "nas_5gs::derive_kgnb, at a handover",
         kamf,
-        nas_5gs::derive_kgnb(black_box(kamf), AccessKeyCount::Handover)
+        nas_5gs::derive_kgnb(black_box(kamf), AccessKeyCount::HandoverWithNewKey)
     );
     of!(
         "nas_5gs::derive_kn3iwf",
