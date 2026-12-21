@@ -22,6 +22,9 @@
 - **Breaking:** `SuciError::Identity` holds the error of the identity, which says why it cannot
   be concealed.
 
+- **Breaking:** `eap_aka_prime::Keys::derive()` returns a `Result`.
+- `derive_kamf()` and `eap_aka_prime::Keys::derive()` refuse an IMSI with `imsi-` in front,
+  which gave other keys. Pass `supi.identity()`.
 - The text of each error is shorter and has one form: `invalid K: expected 16 octets,
   found 15`.
 - `NasCount::estimate_from_low_bits()` returns `InvalidParameter`, not `OutOfRange`, for a

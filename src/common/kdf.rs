@@ -66,6 +66,19 @@ pub(crate) fn checked_parameter(parameter: &[u8]) -> Result<&[u8], SecurityError
     }
 }
 
+// The identity of a SUPI. `imsi-` in front of the digits, as TS 23.003 writes a
+// SUPI, would give another key.
+pub(crate) fn checked_supi(identity: &[u8]) -> Result<&[u8], SecurityError> {
+    match identity.strip_prefix(b"imsi-") {
+        Some(digits) if digits.iter().all(u8::is_ascii_digit) => {
+            Err(SecurityError::InvalidParameter(
+                "SUPI: expected the digits of the IMSI, without imsi- in front",
+            ))
+        }
+        _ => checked_parameter(identity),
+    }
+}
+
 // The KDF, whose hasher gets the parameters one after the other: S would be a
 // copy of a key in memory.
 //

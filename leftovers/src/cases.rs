@@ -790,7 +790,7 @@ fn derivations(cases: &mut Cases) {
         },
     );
     // KAUSF is the first half of the EMSK
-    let keys = kept(eap_aka_prime::Keys::derive(ck_prime, ik_prime, b"0"));
+    let keys = kept(eap_aka_prime::Keys::derive(ck_prime, ik_prime, b"0").expect("an identity"));
     let emsk = &keys.emsk().as_octets()[..32];
     let of_emsk = vec![secret("the first half of the EMSK", emsk)];
     cases.add("eap_aka_prime::Keys::kausf", 1, of_emsk, move || {

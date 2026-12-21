@@ -34,7 +34,7 @@
 //! let ik = Ik::from_slice(&octets("9744871ad32bf9bbd1dd5ce54e3e2e5a")).unwrap();
 //! let autn = Autn::from_slice(&octets("bb52e91c747ac3ab2a5c23d15ee351d5")).unwrap();
 //! let (ck_prime, ik_prime) = derive_ck_ik_prime(&ck, &ik, b"WLAN", &autn).unwrap();
-//! let keys = Keys::derive(&ck_prime, &ik_prime, b"0555444333222111");
+//! let keys = Keys::derive(&ck_prime, &ik_prime, b"0555444333222111").unwrap();
 //! let k_aut = "0842ea722ff6835bfa2032499fc3ec23c2f0e388b4f07543ffc677f1696d71ea";
 //! assert_eq!(hex::encode(keys.k_aut().as_octets()), k_aut);
 //! // KAUSF is the first 256 bits of the EMSK (TS 33.501 Annex F).
@@ -44,7 +44,7 @@
 use zeroize::Zeroizing;
 
 use crate::common::error::SecurityError;
-use crate::common::kdf::{checked_parameter, derive};
+use crate::common::kdf::{checked_parameter, checked_supi, derive};
 use crate::common::keys::{Autn, Ck, Ik, key};
 use crate::common::wipe;
 use crate::nas_5gs::KAusf;
@@ -147,8 +147,20 @@ impl Keys {
     /// [`derive_kamf`](crate::nas_5gs::derive_kamf). It is never the SUCI (TS
     /// 33.501 Annex F.3). Elsewhere it is the text of the EAP-Response/Identity or
     /// of AT_IDENTITY.
-    pub fn derive(ck_prime: &CkPrime, ik_prime: &IkPrime, identity: &[u8]) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// - [`InvalidParameter`](SecurityError::InvalidParameter): `identity` is an
+    ///   IMSI with `imsi-` in front.
+    /// - [`InputTooLong`](SecurityError::InputTooLong): `identity` is longer than
+    ///   65,535 octets.
+    pub fn derive(
+        ck_prime: &CkPrime,
+        ik_prime: &IkPrime,
+        identity: &[u8],
+    ) -> Result<Self, SecurityError> {
         wipe::derivation(|| {
+            let identity = checked_supi(identity)?;
             let mut key = Zeroizing::new([0; 32]);
             key[..16].copy_from_slice(ik_prime.as_octets());
             key[16..].copy_from_slice(ck_prime.as_octets());
@@ -170,13 +182,13 @@ impl Keys {
             let (k_re, rest) = rest.split_at(32);
             let (msk, rest) = rest.split_at(64);
             let emsk = &rest[..64];
-            Self {
+            Ok(Self {
                 k_encr: KEncr::new(k_encr.try_into().expect("16 octets")),
                 k_aut: KAut::new(k_aut.try_into().expect("32 octets")),
                 k_re: KRe::new(k_re.try_into().expect("32 octets")),
                 msk: Msk::new(msk.try_into().expect("64 octets")),
                 emsk: Emsk::new(emsk.try_into().expect("64 octets")),
-            }
+            })
         })
     }
 
@@ -313,7 +325,7 @@ mod tests {
             let autn = Autn::from_slice(&octets(autn)).unwrap();
             let (ck_prime, ik_prime) =
                 derive_ck_ik_prime(&ck, &ik, name.as_bytes(), &autn).unwrap();
-            let keys = Keys::derive(&ck_prime, &ik_prime, identity);
+            let keys = Keys::derive(&ck_prime, &ik_prime, identity).unwrap();
             let derived: [&[u8]; 7] = [
                 ck_prime.as_octets(),
                 ik_prime.as_octets(),
@@ -328,6 +340,20 @@ mod tests {
             }
             assert_eq!(keys.kausf().as_octets()[..], octets(expected[6])[..32]);
         }
+    }
+
+    /// TS 33.501 Annex F.3: the identity is that of `derive_kamf`.
+    #[test]
+    fn an_imsi_with_its_type_in_front_is_no_identity() {
+        let (ck_prime, ik_prime) = (CkPrime::new(&[1; 16]), IkPrime::new(&[2; 16]));
+        let refused = |identity: &[u8]| Keys::derive(&ck_prime, &ik_prime, identity).err();
+        assert_eq!(refused(b"208930000000001"), None);
+        assert_eq!(
+            refused(b"imsi-208930000000001"),
+            Some(SecurityError::InvalidParameter(
+                "SUPI: expected the digits of the IMSI, without imsi- in front"
+            ))
+        );
     }
 
     /// A network name that a KDF parameter cannot hold is refused.

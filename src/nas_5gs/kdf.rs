@@ -23,7 +23,7 @@ use super::keys::{
 };
 use crate::SecurityError;
 use crate::common::input::{AccessKeyCount, NasCount};
-use crate::common::kdf::{algorithm_key, checked_parameter, derive, low_128};
+use crate::common::kdf::{algorithm_key, checked_parameter, checked_supi, derive, low_128};
 use crate::common::keys::{Autn, Ck, Ik, Rand};
 use crate::common::wipe;
 use crate::nas_eps::KAsme;
@@ -146,7 +146,8 @@ pub fn derive_kseaf(kausf: &KAusf, sn_name: &[u8]) -> Result<KSeaf, SecurityErro
 /// Derives KAMF from KSEAF (TS 33.501 Annex A.7).
 ///
 /// - `supi` is the identity without `imsi-` or `nai-` in front: the digits of
-///   an IMSI, for example. `Supi::identity` of `oxirush-utils` returns it.
+///   an IMSI, for example. [`Supi::identity`](crate::identity::Supi::identity)
+///   returns it.
 /// - `abba` is the ABBA that the network sent, `[0x00, 0x00]` in general.
 ///
 /// # Errors
@@ -154,7 +155,7 @@ pub fn derive_kseaf(kausf: &KAusf, sn_name: &[u8]) -> Result<KSeaf, SecurityErro
 /// - [`InputTooLong`](SecurityError::InputTooLong): `supi` is longer than
 ///   65,535 octets.
 /// - [`InvalidParameter`](SecurityError::InvalidParameter): `abba` is not 2 to
-///   255 octets long.
+///   255 octets long, or `supi` is an IMSI with `imsi-` in front.
 ///
 /// # Examples
 ///
@@ -176,7 +177,7 @@ pub fn derive_kamf(kseaf: &KSeaf, supi: &str, abba: &[u8]) -> Result<KAmf, Secur
                 "ABBA: expected 2 to 255 octets",
             ));
         }
-        let parameters = [checked_parameter(supi.as_bytes())?, abba];
+        let parameters = [checked_supi(supi.as_bytes())?, abba];
         Ok(KAmf::new(&derive(kseaf.as_octets(), 0x6D, &parameters)))
     })
 }
@@ -1329,6 +1330,14 @@ mod tests {
                 kamf
             );
         }
+        // With `imsi-`, it would be another KAMF
+        let error = derive_kamf(&kseaf, "imsi-274012001002086", &[0, 0]).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "invalid SUPI: expected the digits of the IMSI, without imsi- in front"
+        );
+        // A username may start so
+        assert!(derive_kamf(&kseaf, "imsi-1@example.com", &[0, 0]).is_ok());
         // A network specific identifier is its NAI, without `nai-`
         let nai = Supi::parse("nai-user17@example.com").unwrap();
         assert_eq!(
