@@ -24,7 +24,7 @@ The crate has not had a security audit.
 
 | Subject | What was checked |
 |---------|------------------|
-| Memory | [`leftovers/`](leftovers/README.md) looks for keys on the stack and in the registers after each operation, on x86-64 |
+| Memory | [`leftovers/`](leftovers/README.md) looks for keys on the stack, in the registers and in freed heap after each operation, on x86-64 |
 | Timing | The conditional jumps of the NAS algorithms, of MILENAGE and of their batches were read, in one release build for x86-64 (Rust 1.98.1). None depends on a secret. No timing was measured |
 
 These points on timing are open:

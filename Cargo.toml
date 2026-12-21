@@ -1,6 +1,6 @@
 [package]
 name = "oxirush-security"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 description = "5GS and EPS security in Rust: MILENAGE, 5G AKA and EAP-AKA', key derivation, NIA/NEA and EIA/EEA (SNOW 3G, AES, ZUC) and SUCI concealment, per 3GPP TS 33.501, TS 33.401 and TS 35.206. Keys wiped, no_std."
 license = "Apache-2.0"
@@ -18,9 +18,9 @@ default = ["std"]
 # Apple's, it is what asks the processor for its instructions when the
 # program runs. Without it the crate is `no_std`.
 std = ["alloc"]
-# An allocator: what returns a `Vec` or a `String` (`kdf::build_s`,
-# `tbcd_encode`, `tbcd_decode`) and `Supi::into_owned`. The algorithms, the
-# keys and their derivations need none.
+# An allocator, for the functions that return a `Vec` or a `String`, such as
+# `nas_5gs::serving_network_name`. The algorithms, the keys and their derivations
+# need none.
 alloc = ["zeroize/alloc", "oxirush-utils/alloc"]
 # SUCI concealment and deconcealment with the null scheme, Profile A (X25519)
 # and Profile B (P-256), TS 33.501 Annex C, of an IMSI and of a SUPI that is a
