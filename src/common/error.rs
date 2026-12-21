@@ -17,67 +17,58 @@
 
 //! The error type of the crate.
 
-/// What a function of this crate refuses.
-///
-/// No public function panics on its arguments: a value that the
-/// specification does not allow is either impossible to write, because the
-/// parameter has a type of its own, or returned as one of these.
+/// The error of every function of this crate.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SecurityError {
-    /// A key, or a value of an authentication, that does not have the
-    /// length of its type.
+    /// A key or another value has the wrong number of octets.
     InvalidKeyLength {
-        /// The type, by its name in this crate: `K`, `KAmf`, `Rand`.
+        /// The type, such as `K`, `KAmf` or `Rand`.
         name: &'static str,
-        /// Length of a value of the type, in octets.
+        /// The number of octets of the type.
         expected: usize,
-        /// Length of the slice that was passed, in octets.
+        /// The number of octets given.
         got: usize,
     },
-    /// A parameter that the operation cannot take, such as a length that
-    /// its field does not have. The text says which.
+    /// A parameter is not valid. The text says which one.
     InvalidParameter(&'static str),
-    /// An identity that is not one: a PLMN, a SUPI, a 5G-GUTI, a
-    /// 5G-S-TMSI or a TBCD string, with the member at fault and why. The
-    /// identities are the values of oxirush-utils, whose error it is.
+    /// A PLMN, SUPI, SUCI, GUTI or another identity is not valid.
     Identity(oxirush_utils::identity::Error),
-    /// A KDF parameter longer than its two-octet length field can express.
+    /// A parameter of a key derivation is too long for its two-octet length.
     InputTooLong {
-        /// Longest parameter the length field can express, in octets.
+        /// The largest number of octets.
         maximum: usize,
-        /// Length of the parameter that was passed, in octets.
+        /// The number of octets given.
         got: usize,
     },
-    /// A number above the largest that its field holds: a NAS COUNT above
-    /// 2^24 - 1, a BEARER above 31, a PCI, an ARFCN, an AMF Set ID, an AMF
-    /// Pointer or a cell identity.
+    /// A number is too large for its field, such as a NAS COUNT, a BEARER or an
+    /// ARFCN.
     OutOfRange {
         /// The field, as the specification names it.
         field: &'static str,
-        /// Largest value of the field.
+        /// The largest value of the field.
         maximum: u64,
-        /// The value that was passed.
+        /// The value given.
         got: u64,
     },
-    /// An algorithm identifier that names none of the algorithms of this
-    /// crate: 4 to 7 are reserved, and a larger number is no identifier.
+    /// The number is not an algorithm. Only 0 to 3 are.
     UnsupportedAlgorithm(u8),
-    /// A length in bits that is more than the buffer holds.
+    /// The length in bits is longer than the buffer.
     BitLengthExceedsData {
-        /// The length that was passed, in bits.
+        /// The number of bits given.
         bits: u64,
-        /// Length of the buffer, in octets.
+        /// The number of octets of the buffer.
         octets: usize,
     },
-    /// A NAS COUNT after the largest, 2^24 - 1. A NAS COUNT protects one
-    /// message under its keys, so there is none to wrap around to: the
-    /// security context is to be replaced by a new one.
+    /// There is no NAS COUNT after 2^24 - 1.
+    ///
+    /// Replace the security context: a NAS COUNT must not protect two messages
+    /// with the same key.
     NasCountExhausted,
-    /// A MAC of an authentication that is not the one that the key of the
-    /// subscriber gives: the MAC-A of an AUTN, which a UE answers with the
-    /// cause "MAC failure" (TS 33.102 §6.3.3), or the MAC-S of an AUTS,
-    /// after which the home network does not take its SQN (§6.3.5).
+    /// The MAC of an AUTN or an AUTS is wrong.
+    ///
+    /// A UE answers a wrong AUTN with the cause "MAC failure". A home network
+    /// ignores a wrong AUTS.
     MacFailure,
 }
 
@@ -126,7 +117,6 @@ impl core::error::Error for SecurityError {
     }
 }
 
-/// An identity that oxirush-utils refuses, where the crate takes one.
 impl From<oxirush_utils::identity::Error> for SecurityError {
     fn from(error: oxirush_utils::identity::Error) -> Self {
         Self::Identity(error)

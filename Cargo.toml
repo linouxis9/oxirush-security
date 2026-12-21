@@ -79,7 +79,7 @@ hex = "0.4.3"
 #
 # `--cfg oxirush_security_unwiped` is for the program that cannot afford the
 # clearing of the stack and of the registers after each operation: see
-# "Key material and timing" in the documentation.
+# "Secrets" in the documentation.
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(oxirush_security_hooks)', 'cfg(oxirush_security_unwiped)'] }
 

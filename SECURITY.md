@@ -1,33 +1,36 @@
 # Security policy
 
-## Reporting a vulnerability
+## Report a vulnerability
 
-Report a vulnerability in private, through GitHub: on the
-[Security tab](https://github.com/linouxis9/oxirush-security/security) of
-this repository, choose **Report a vulnerability**. Do not open a public
-issue for it.
+Do not open a public issue. On the
+[Security tab](https://github.com/linouxis9/oxirush-security/security) of this repository,
+choose **Report a vulnerability**. Include:
 
-Say in the report:
+- the version or the commit, the features, the Rust version and the target;
+- the function and the input, if possible as a short program;
+- what happens, and what you expected;
+- the clause of the specification, if there is one.
 
-- the version or the commit of the crate, its features, the Rust version
-  and the target;
-- the function and the input that show the problem, as a test or a short
-  program when you can;
-- what happens and what you expected: a wrong value, a panic, key material
-  that stays in memory, a time that depends on a secret;
-- the clause of the specification, when the report rests on one.
-
-The answer comes in the report itself. A fix is released as a new version
-of the crate, with an advisory that credits you unless you ask otherwise.
-
-There is no bug bounty.
+You get the answer in the report. A fix is released as a new version with an advisory,
+which credits you unless you ask otherwise. There is no bug bounty.
 
 ## Supported versions
 
-Fixes go into the latest release. An older version gets none.
+Only the latest release gets fixes.
 
-## What to know before reporting
+## What was checked
 
-The crate has not had a security audit. Its documentation says what it
-wipes and what it does not, and that the timing of the compiled code has
-not been measured: a report on either is welcome all the same.
+The crate has not had a security audit.
+
+| Subject | What was checked |
+|---------|------------------|
+| Memory | [`leftovers/`](leftovers/README.md) looks for keys on the stack and in the registers after each operation |
+| Timing | The conditional jumps of one release build for x86-64 (Rust 1.98.1) were read. None depends on a secret. No timing was measured |
+
+Two points on timing are open:
+
+- The code without vector instructions shifts and multiplies secret values. This takes
+  constant time on current x86-64 and AArch64 processors, but maybe not on a small one.
+- Another compiler or another target can add a jump that the read build did not have.
+
+Reports about these points are welcome.

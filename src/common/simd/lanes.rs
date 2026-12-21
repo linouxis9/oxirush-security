@@ -15,50 +15,37 @@
    limitations under the License.
 */
 
-//! The messages of a batch through generators that run side by side, four
-//! or eight of them.
+//! Runs the messages of a batch through four or eight generators side by side.
 //!
-//! A generator works for one message at a time: 32 clocks of
-//! initialization, the clock whose word is discarded, then one clock for
-//! each keystream word that the message takes. When its message has its
-//! words, the generator gets the next message of the batch, while the
-//! others go on. All are clocked together, so a clock gives as many
-//! keystream words as there are generators past their initialization.
-//!
-//! What a generator does at a clock depends on the lengths of the messages
-//! and on nothing else: neither the time of a message nor its place in the
-//! batch depends on the octets or the key of another.
+//! A generator that has all the words of its message gets the next message,
+//! while the others go on. What it does at a clock depends only on the lengths
+//! of the messages.
 
 use super::Generators;
 use zeroize::Zeroize;
 
-/// The clocks of the initialization of SNOW 3G and of ZUC, and the clock
-/// after them whose word both discard.
 const INITIALIZATION: usize = 32;
 const DISCARDED: usize = 1;
 
-/// How many clocks are run before their words are given to the messages.
+// Clocks that run before their words are given to the messages.
 const CLOCKS: usize = 32;
 
-/// A message of a batch, as the generators see it.
 pub(crate) trait Stream {
-    /// The sixteen stages that its key and its IV give.
+    // The sixteen stages of the key and the IV.
     fn stages(&self) -> [u32; 16];
 
-    /// How many keystream words it takes.
+    // How many keystream words the message takes.
     fn words(&self) -> usize;
 
-    /// The next words of its keystream, in their order. All the calls
-    /// together give [`words`](Self::words) words.
+    // The next words of the keystream.
     fn take(&mut self, words: &[u32]);
 
-    /// The message on a generator of its own, which is faster for one that
-    /// would run next to idle ones.
+    // Runs the message on a generator of its own, which is faster than next to
+    // idle ones.
     fn alone(self);
 }
 
-/// A generator at work: its message, and the clocks that are left of each
-/// of the three things it does in turn.
+// A message, and the clocks that are left of each step.
 struct Lane<S> {
     stream: S,
     initialization: usize,
@@ -67,7 +54,7 @@ struct Lane<S> {
 }
 
 impl<S> Lane<S> {
-    /// The clocks until the generator does something else.
+    // The clocks until the next step.
     fn clocks(&self) -> usize {
         match (self.initialization, self.discarded) {
             (0, 0) => self.words,
@@ -77,7 +64,6 @@ impl<S> Lane<S> {
     }
 }
 
-/// Give each of `streams` its keystream.
 pub(crate) fn run<const N: usize, G: Generators<N>, S: Stream>(
     generators: &mut G,
     streams: impl Iterator<Item = S>,
@@ -87,8 +73,7 @@ pub(crate) fn run<const N: usize, G: Generators<N>, S: Stream>(
     let mut words = [[0u32; N]; CLOCKS];
     let mut of_lane = [0u32; CLOCKS];
     loop {
-        // An idle generator takes the next message. The last message of
-        // the batch does not start next to idle generators.
+        // The last message of the batch does not start next to idle generators.
         for index in 0..N {
             if lanes[index].is_some() {
                 continue;
@@ -109,8 +94,7 @@ pub(crate) fn run<const N: usize, G: Generators<N>, S: Stream>(
             });
         }
 
-        // The clocks until a generator does something else, at most as
-        // many as there is room for their words
+        // At most as many as there is room for their words.
         let Some(clocks) = lanes.iter().flatten().map(Lane::clocks).min() else {
             break;
         };

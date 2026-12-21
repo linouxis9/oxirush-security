@@ -15,8 +15,7 @@
    limitations under the License.
 */
 
-//! The two ECIES profiles of TS 33.501 Annex C.3.4, and the keys of the
-//! home network.
+//! The two ECIES profiles of TS 33.501 Annex C.3.4, and the home network keys.
 
 use super::{ProtectionScheme, SuciError};
 use crate::common::wipe;
@@ -27,23 +26,18 @@ use core::fmt;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
-/// Octets of the encryption key, of the initial counter block and of the
-/// MAC key, which both profiles have alike (Annex C.3.4.1 and C.3.4.2).
+// Of the encryption key, the initial counter block and the MAC key.
 const ENC_KEY_LEN: usize = 16;
 const ICB_LEN: usize = 16;
 const MAC_KEY_LEN: usize = 32;
-/// Octets of the MAC tag.
 pub(super) const MAC_LEN: usize = 8;
-/// Octets of the ephemeral public key of Profile A.
 pub(super) const PROFILE_A_PUBLIC_KEY_LEN: usize = 32;
-/// Octets of the ephemeral public key of Profile B, which is compressed.
+// Compressed.
 pub(super) const PROFILE_B_PUBLIC_KEY_LEN: usize = 33;
 
-/// A private key of the home network, with which a SIDF de-conceals the
-/// SUCIs of one profile.
+/// A private key of the home network, which reads the SUCIs of one profile.
 ///
-/// The key is wiped when it is dropped, and `{:?}` prints its profile
-/// alone.
+/// It is wiped when it is dropped, and `{:?}` shows only its profile.
 pub struct HomeNetworkPrivateKey(Private);
 
 enum Private {
@@ -52,17 +46,18 @@ enum Private {
 }
 
 impl HomeNetworkPrivateKey {
-    /// A key of Profile A: the 32 octets of an X25519 private key
-    /// (RFC 7748 §5).
+    /// Creates a key of Profile A from the 32 octets of an X25519 private key.
     pub fn profile_a(octets: &[u8; 32]) -> Self {
         wipe::suci(|| Self(Private::A(x25519_dalek::StaticSecret::from(*octets))))
     }
 
-    /// A key of Profile B: the 32 octets of a private key of secp256r1,
-    /// the high one first.
+    /// Creates a key of Profile B from the 32 octets of a secp256r1 private
+    /// key, high octet first.
     ///
-    /// Zero, and a number that is not below the order of the curve, are
-    /// [`SuciError::InvalidKey`].
+    /// # Errors
+    ///
+    /// [`InvalidKey`](SuciError::InvalidKey) if the number is zero, or not
+    /// below the order of the curve.
     pub fn profile_b(octets: &[u8; 32]) -> Result<Self, SuciError> {
         wipe::suci(|| match p256::SecretKey::from_bytes(octets.into()) {
             Ok(key) => Ok(Self(Private::B(key))),
@@ -70,7 +65,7 @@ impl HomeNetworkPrivateKey {
         })
     }
 
-    /// The profile of the key: [`ProtectionScheme::PROFILE_A`] or
+    /// Returns the profile: [`ProtectionScheme::PROFILE_A`] or
     /// [`ProtectionScheme::PROFILE_B`].
     pub fn scheme(&self) -> ProtectionScheme {
         match self.0 {
@@ -79,8 +74,7 @@ impl HomeNetworkPrivateKey {
         }
     }
 
-    /// The public key that goes with it, which the home network gives its
-    /// subscribers.
+    /// Returns the public key, which the home network gives to its subscribers.
     pub fn public_key(&self) -> HomeNetworkPublicKey {
         wipe::suci(|| {
             HomeNetworkPublicKey(match &self.0 {
@@ -91,14 +85,14 @@ impl HomeNetworkPrivateKey {
     }
 }
 
-/// The profile, and nothing of the key.
+// Shows nothing of the key.
 impl fmt::Debug for HomeNetworkPrivateKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "HomeNetworkPrivateKey({:?}, ..)", self.scheme())
     }
 }
 
-/// A public key of the home network, with which a UE conceals its SUPI.
+/// A public key of the home network, which conceals the SUPI of a UE.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HomeNetworkPublicKey(Public);
 
@@ -109,20 +103,23 @@ enum Public {
 }
 
 impl HomeNetworkPublicKey {
-    /// A key of Profile A: the 32 octets of an X25519 public key
-    /// (RFC 7748 §5).
+    /// Creates a key of Profile A from the 32 octets of an X25519 public key.
     pub fn profile_a(octets: &[u8; 32]) -> Self {
         Self(Public::A(*octets))
     }
 
-    /// A key of Profile B: a point of secp256r1 in its compressed form of
-    /// 33 octets or its uncompressed form of 65 (SEC 1 §2.3.3).
+    /// Creates a key of Profile B from a point of secp256r1.
     ///
-    /// Another encoding, and octets that are not a point of the curve, are
-    /// [`SuciError::InvalidKey`].
+    /// `sec1` is the compressed form (33 octets) or the uncompressed form (65
+    /// octets).
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidKey`](SuciError::InvalidKey) if `sec1` has another form, or is
+    /// not a point of the curve.
     pub fn profile_b(sec1: &[u8]) -> Result<Self, SuciError> {
-        // SEC 1 has other encodings, which p256 would decode: the x-only
-        // one of tag 0x05 among them
+        // p256 would also decode the other encodings of SEC 1, such as tag
+        // 0x05.
         let known = matches!(
             (sec1.first(), sec1.len()),
             (Some(0x02 | 0x03), 33) | (Some(0x04), 65)
@@ -133,7 +130,7 @@ impl HomeNetworkPublicKey {
         }
     }
 
-    /// The profile of the key: [`ProtectionScheme::PROFILE_A`] or
+    /// Returns the profile: [`ProtectionScheme::PROFILE_A`] or
     /// [`ProtectionScheme::PROFILE_B`].
     pub fn scheme(&self) -> ProtectionScheme {
         match self.0 {
@@ -142,8 +139,8 @@ impl HomeNetworkPublicKey {
         }
     }
 
-    /// Its octets: the 32 of an X25519 key, or the 33 of the compressed
-    /// form of a point of secp256r1.
+    /// Returns the octets: 32 for Profile A, and the 33 of the compressed form
+    /// for Profile B.
     pub fn to_octets(&self) -> Vec<u8> {
         use p256::elliptic_curve::sec1::ToSec1Point;
         match &self.0 {
@@ -163,37 +160,58 @@ impl fmt::Debug for HomeNetworkPublicKey {
     }
 }
 
-/// The private key of one concealment, which a UE draws for it: its public
-/// key starts the scheme output, and its shared secret with the home
-/// network public key gives the keys that conceal (TS 33.501 Annex C.3.2).
+/// The private key of one concealment.
 ///
-/// A UE draws a fresh one for each SUCI, as [`conceal_imsi`] and
-/// [`conceal_nai`] do with [`Protection::Ecies`]. A caller that gives one,
-/// with [`Protection::EciesWithEphemeral`], gets the SUCI that it knows in
-/// advance: that of the data of Annex C.4, or one whose shared secret has
-/// a property that the test of a SIDF needs.
+/// A UE needs a new one for each SUCI: [`Protection::Ecies`] draws it. Choose
+/// one yourself only for a test with a known result, with
+/// [`Protection::EciesWithEphemeral`].
 ///
-/// The key is wiped when it is dropped, and `{:?}` prints its profile
-/// alone.
+/// It is wiped when it is dropped, and `{:?}` shows only its profile.
 ///
-/// [`conceal_imsi`]: super::conceal_imsi
-/// [`conceal_nai`]: super::conceal_nai
+/// # Examples
+///
+/// The SUCI of TS 33.501 Annex C.4.3.1:
+///
+/// ```
+/// use oxirush_security::identity::{Plmn, RoutingIndicator};
+/// use oxirush_security::nas_5gs::{
+///     EphemeralPrivateKey, HomeNetworkPublicKey, Protection, conceal_imsi,
+/// };
+///
+/// let mut octets = [0; 32];
+/// let home = "5a8d38864820197c3394b92613b20b91633cbd897119273bf8e4a6f4eec0a650";
+/// hex::decode_to_slice(home, &mut octets)?;
+/// let home = HomeNetworkPublicKey::profile_a(&octets);
+/// let ephemeral = "c80949f13ebe61af4ebdbd293ea4f942696b9e815d7e8f0096bbf6ed7de62256";
+/// hex::decode_to_slice(ephemeral, &mut octets)?;
+/// let ephemeral = EphemeralPrivateKey::profile_a(&octets);
+///
+/// let protection = Protection::EciesWithEphemeral { key_id: 27, key: &home, ephemeral: &ephemeral };
+/// let plmn = Plmn::new("274", "012")?;
+/// let suci = conceal_imsi(plmn, "001002086", RoutingIndicator::default(), protection)?;
+/// let output = "b2e92f836055a255837debf850b528997ce0201cb82adfe4be1f587d07d84\
+///               57dcb02352410cddd9e730ef3fa87";
+/// assert_eq!(suci.to_string(), format!("suci-0-274-012-0-1-27-{output}"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// [`Protection::Ecies`]: super::Protection::Ecies
 /// [`Protection::EciesWithEphemeral`]: super::Protection::EciesWithEphemeral
 pub struct EphemeralPrivateKey(Private);
 
 impl EphemeralPrivateKey {
-    /// A key of Profile A: the 32 octets of an X25519 private key
-    /// (RFC 7748 §5).
+    /// Creates a key of Profile A from the 32 octets of an X25519 private key.
     pub fn profile_a(octets: &[u8; 32]) -> Self {
         wipe::suci(|| Self(Private::A(x25519_dalek::StaticSecret::from(*octets))))
     }
 
-    /// A key of Profile B: the 32 octets of a private key of secp256r1,
-    /// the high one first.
+    /// Creates a key of Profile B from the 32 octets of a secp256r1 private
+    /// key, high octet first.
     ///
-    /// Zero, and a number that is not below the order of the curve, are
-    /// [`SuciError::InvalidKey`].
+    /// # Errors
+    ///
+    /// [`InvalidKey`](SuciError::InvalidKey) if the number is zero, or not
+    /// below the order of the curve.
     pub fn profile_b(octets: &[u8; 32]) -> Result<Self, SuciError> {
         wipe::suci(|| match p256::SecretKey::from_bytes(octets.into()) {
             Ok(key) => Ok(Self(Private::B(key))),
@@ -201,8 +219,7 @@ impl EphemeralPrivateKey {
         })
     }
 
-    /// A key drawn from the random number generator of the system, as a
-    /// UE draws one, of the profile of `home`.
+    // Draws a key of the profile of `home`.
     fn drawn(home: &HomeNetworkPublicKey) -> Result<Self, SuciError> {
         let mut seed = Zeroizing::new([0u8; 32]);
         match home.0 {
@@ -210,8 +227,8 @@ impl EphemeralPrivateKey {
                 getrandom::fill(seed.as_mut()).map_err(|_| SuciError::RandomSource)?;
                 Ok(Self::profile_a(&seed))
             }
-            // A number that is zero or not below the order of the curve is
-            // drawn again, which happens about once in 2^32 draws
+            // Drawn again if zero or not below the order of the curve, about
+            // once in 2^32.
             Public::B(_) => loop {
                 getrandom::fill(seed.as_mut()).map_err(|_| SuciError::RandomSource)?;
                 if let Ok(key) = Self::profile_b(&seed) {
@@ -221,7 +238,7 @@ impl EphemeralPrivateKey {
         }
     }
 
-    /// The profile of the key: [`ProtectionScheme::PROFILE_A`] or
+    /// Returns the profile: [`ProtectionScheme::PROFILE_A`] or
     /// [`ProtectionScheme::PROFILE_B`].
     pub fn scheme(&self) -> ProtectionScheme {
         match self.0 {
@@ -230,9 +247,10 @@ impl EphemeralPrivateKey {
         }
     }
 
-    /// Its public key as the scheme output has it: the 32 octets of an
-    /// X25519 key, or the 33 of the compressed form of a point of
-    /// secp256r1, which Profile B always uses (Annex C.3.4.2).
+    /// Returns the public key, as a SUCI carries it.
+    ///
+    /// It has 32 octets for Profile A, and the 33 of the compressed form for
+    /// Profile B.
     pub fn public_key(&self) -> Vec<u8> {
         use p256::elliptic_curve::sec1::ToSec1Point;
         wipe::suci(|| match &self.0 {
@@ -241,18 +259,19 @@ impl EphemeralPrivateKey {
         })
     }
 
-    /// Its shared secret with the home network public key `home`, as the
-    /// UE computes it (Annex C.3.4.1 and C.3.4.2): the 32 octets that the
-    /// keys which conceal are derived from.
+    /// Computes the shared secret with the public key of the home network.
     ///
-    /// A key of another profile than `home` is [`SuciError::WrongKeyType`].
-    /// A key of Profile A whose secret does not depend on the ephemeral
-    /// key, a point of small order, is [`SuciError::InvalidKey`].
+    /// # Errors
+    ///
+    /// - [`WrongKeyType`](SuciError::WrongKeyType): `home` is of another
+    ///   profile.
+    /// - [`InvalidKey`](SuciError::InvalidKey): `home` is a weak point of
+    ///   Curve25519.
     pub fn shared_secret(&self, home: &HomeNetworkPublicKey) -> Result<SharedSecret, SuciError> {
         wipe::suci(|| match (&self.0, &home.0) {
             (Private::A(secret), Public::A(home)) => {
                 let shared = secret.diffie_hellman(&x25519_dalek::PublicKey::from(*home));
-                // A point of small order gives the same secret to everyone
+                // A point of small order gives the same secret to everyone.
                 if !shared.was_contributory() {
                     return Err(SuciError::InvalidKey);
                 }
@@ -278,7 +297,7 @@ impl EphemeralPrivateKey {
     }
 }
 
-/// The profile, and nothing of the key.
+// Shows nothing of the key.
 impl fmt::Debug for EphemeralPrivateKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "EphemeralPrivateKey({:?}, ..)", self.scheme())
@@ -286,17 +305,14 @@ impl fmt::Debug for EphemeralPrivateKey {
 }
 
 crate::common::keys::key! {
-    /// The shared secret of an ephemeral key and a home network public key
-    /// (TS 33.501 Annex C.3.4): the 32 octets that the keys which conceal a
-    /// SUCI are derived from. It is wiped when it is dropped, and printed
-    /// without its octets.
+    /// The shared secret of an ephemeral key and a home network key.
+    ///
+    /// It is wiped when it is dropped, and `{:?}` hides it.
     SharedSecret, 32
 }
 
-/// The keying data K of a shared secret: the encryption key, the ICB and
-/// the MAC key (Annex C.3.2), by the ANSI-X9.63-KDF with SHA-256 over the
-/// secret, a 32-bit counter from 1 and SharedInfo1, the ephemeral public
-/// key. It is wiped on drop, like the hash states.
+// The encryption key, the ICB and the MAC key: the ANSI-X9.63-KDF with SHA-256,
+// with the ephemeral public key as SharedInfo1 (TS 33.501 Annex C.3.2).
 struct KeyingData(Zeroizing<[u8; 64]>);
 
 impl KeyingData {
@@ -326,8 +342,7 @@ impl KeyingData {
         self.0.last_chunk().expect("K has 64 octets")
     }
 
-    /// The MAC tag of a ciphertext: the first eight octets of its
-    /// HMAC-SHA-256 (Annex C.3.4.0).
+    // The first eight octets of HMAC-SHA-256.
     fn mac_tag(&self, ciphertext: &[u8]) -> [u8; MAC_LEN] {
         let mac = Zeroizing::new(crate::common::sha256::hmac_sha256(
             self.mac_key(),
@@ -336,17 +351,13 @@ impl KeyingData {
         *mac.first_chunk().expect("SHA-256 gives 32 octets")
     }
 
-    /// Encrypt or decrypt, which is one operation.
     fn cipher(&self, data: &[u8]) -> Vec<u8> {
         aes128_ctr(self.encryption_key(), self.icb(), data)
     }
 }
 
-/// AES-128-CTR encryption with the ICB as the first counter block. The
-/// next ones follow by the standard incrementing function of NIST
-/// SP 800-38A Appendix B.1 with m = 32 (TS 33.501 Annex C.3.4.0): the last
-/// four octets count modulo 2^32, and the twelve before them stay. The
-/// keystream and counter blocks are wiped.
+// AES-128-CTR. Only the last 32 bits of the counter block count, modulo 2^32
+// (TS 33.501 Annex C.3.4.0).
 fn aes128_ctr(key: &[u8; 16], icb: &[u8; 16], data: &[u8]) -> Vec<u8> {
     let aes = Aes128Enc::new(key.into());
     let mut out = Vec::with_capacity(data.len());
@@ -365,8 +376,7 @@ fn aes128_ctr(key: &[u8; 16], icb: &[u8; 16], data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The scheme output of a plaintext: the ephemeral public key, the
-/// ciphertext and the MAC tag (Annex C.3.2).
+// The ephemeral public key, the ciphertext and the MAC tag.
 fn scheme_output(keys: &KeyingData, ephemeral_public_key: &[u8], plaintext: &[u8]) -> Vec<u8> {
     let ciphertext = keys.cipher(plaintext);
     let mac = keys.mac_tag(&ciphertext);
@@ -377,9 +387,7 @@ fn scheme_output(keys: &KeyingData, ephemeral_public_key: &[u8], plaintext: &[u8
     output
 }
 
-/// Conceal a plaintext, which is not empty, for the home network: the
-/// scheme output of the profile of `key`, with the ephemeral key
-/// `ephemeral`, or a fresh one when it is `None`.
+// `plaintext` is not empty. `ephemeral` is `None` for a fresh key.
 pub(super) fn conceal(
     key: &HomeNetworkPublicKey,
     ephemeral: Option<&EphemeralPrivateKey>,
@@ -399,15 +407,7 @@ pub(super) fn conceal(
     Ok(scheme_output(&keys, &public, plaintext))
 }
 
-/// De-conceal the scheme output of the profile of `key`: the plaintext,
-/// once the MAC tag is verified (Annex C.3.3).
-///
-/// The steps are in this order, and each failure is of one of them: the
-/// length ([`SuciError::Truncated`]), the ephemeral public key
-/// ([`SuciError::MalformedPoint`]), then the MAC tag
-/// ([`SuciError::MacMismatch`]), which is compared in a time that does not
-/// depend on where it differs. Nothing is decrypted before the tag is
-/// right.
+// Decrypts only under a right MAC tag. The comparison takes constant time.
 pub(super) fn deconceal(
     key: &HomeNetworkPrivateKey,
     scheme_output: &[u8],
@@ -416,7 +416,7 @@ pub(super) fn deconceal(
         Private::A(_) => PROFILE_A_PUBLIC_KEY_LEN,
         Private::B(_) => PROFILE_B_PUBLIC_KEY_LEN,
     };
-    // An ephemeral public key, at least one octet of ciphertext and a tag
+    // An ephemeral public key, at least one octet of ciphertext and a tag.
     if scheme_output.len() < public_key_len + 1 + MAC_LEN {
         return Err(SuciError::Truncated);
     }
@@ -427,16 +427,15 @@ pub(super) fn deconceal(
         Private::A(home) => {
             let point: [u8; 32] = ephemeral.try_into().expect("32 octets were split off");
             let shared = home.diffie_hellman(&x25519_dalek::PublicKey::from(point));
-            // A point of small order gives a secret that the sender did
-            // not need the home network's public key for
+            // A point of small order gives a secret that needs no key of the
+            // home network.
             if !shared.was_contributory() {
                 return Err(SuciError::MalformedPoint);
             }
             KeyingData::new(shared.as_bytes(), ephemeral)
         }
         Private::B(home) => {
-            // Profile B always compresses the point (Annex C.3.4.2); an
-            // uncompressed one is refused (TS 33.514 §4.2.1.3)
+            // TS 33.514 §4.2.1.3: an uncompressed point is refused.
             if !matches!(ephemeral[0], 0x02 | 0x03) {
                 return Err(SuciError::MalformedPoint);
             }

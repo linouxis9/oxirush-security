@@ -1,48 +1,26 @@
-# Benchmarks of oxirush-security
+# Benchmarks
 
-A package of its own, which the published crate does not have. It times the
-algorithms, the key derivations and SUCI with
-[criterion](https://crates.io/crates/criterion), and profiles them with
-[pprof](https://crates.io/crates/pprof).
+The time of one call. Measured on 2026-11-15 at 39b3491 on one core of an Intel Xeon E5-2680
+v4 (2.4 GHz, a KVM guest) with Linux 7.0 and Rust 1.100.0. Each figure is the median of ten
+runs, unless a section says otherwise.
+
+## Run
 
 ```sh
-cargo bench --bench algorithms                # every benchmark of one message
-cargo bench --bench algorithms -- 128-EEA2    # those whose name has it
-cargo bench --bench batch -- 16x64            # sixteen messages of 64 octets
-cargo bench --bench milenage                  # MILENAGE, beside the milenage crate
-cargo bench --bench version_0_2               # the algorithms of 0.2.0, from crates.io
+cargo bench --bench algorithms                # one message
+cargo bench --bench algorithms -- 128-EEA2    # one algorithm
+cargo bench --bench batch -- 16x64            # 16 messages of 64 octets
+cargo bench --bench milenage                  # MILENAGE
+cargo bench --bench version_0_2               # version 0.2.0 of this crate
 
-# Ten seconds of one benchmark under the profiler, then where the time went
+# Profile one benchmark for ten seconds
 cargo bench --bench algorithms -- --profile-time 10 cipher/128-EEA1/1500
 go tool pprof -top target/criterion/cipher/128-EEA1/1500/profile/profile.pb
 ```
 
-The profile is one that Go's `pprof` reads. With `PROFILE=flamegraph` in
-the environment it is `flamegraph.svg`, in the same directory.
+With `PROFILE=flamegraph`, the profile is `flamegraph.svg` in the same directory.
 
-## Figures
-
-The time of one call, on core 2 of an Intel Xeon E5-2680 v4 (Broadwell,
-2.4 GHz; a KVM guest of 56 vCPUs, bound to NUMA node 0; Linux 7.0) with
-Rust 1.100.0, as a program has the crate: with the clearing of the stack
-and of the registers that follows each operation. Each figure is the
-median of ten runs of its benchmark at 39b3491 on 2026-11-15, a run being
-the median of criterion's samples; each configuration is one build, and
-the binaries of the configurations ran in turns, ten rounds. The ten runs
-of 181 of the 261 figures were within 5 % of each other (3.7 % for the
-median figure); a few batches had one slow run, up to 59 % (sixteen
-messages of 1,500 octets of 128-EIA3). The guest lost 0.02 % of the time
-of its core to the host, and does not see its CPU frequency. The figures of
-0.2.0 are those of `version_0_2`, the same benchmarks on that version,
-built with the others.
-
-The first two columns are what this processor runs, which has the vector
-and AES instructions. The next two are the code that a processor without
-them runs:
-
-```sh
-RUSTFLAGS="--cfg oxirush_security_hooks" FORM=scalar cargo bench --bench algorithms
-```
+## One message
 
 | | 64 octets | 1,500 octets | scalar code, 64 | scalar code, 1,500 | 0.2.0, 64 | 0.2.0, 1,500 |
 |---|---|---|---|---|---|---|
@@ -53,43 +31,37 @@ RUSTFLAGS="--cfg oxirush_security_hooks" FORM=scalar cargo bench --bench algorit
 | 128-EIA2, 128-NIA2 (AES-CMAC) | 0.34 µs | 2.6 µs | 0.52 µs | 3.2 µs | 0.40 µs | 3.6 µs |
 | 128-EIA3, 128-NIA3 (ZUC) | 0.97 µs | 6.6 µs | 2.9 µs | 24.7 µs | 2.0 µs | 70.2 µs |
 
-SNOW 3G and ZUC read their S-boxes through shuffles, and the scalar code
-reads SQ whole, so that no memory access depends on a secret: that is most
-of the time of the scalar columns. The documentation of the crate has how
-each algorithm is computed ("Timing").
+"Scalar code" is what a processor without vector and AES instructions runs. Measure it with:
 
-A key derivation, one HMAC-SHA-256, takes 1.7 µs on this processor, which
-has no SHA instructions, and 1.6 µs in 0.2.0, whose HMAC did not wipe its
-state. SUCI concealment takes 100 µs with Profile A and 682 µs with
-Profile B, and deconcealment 76 µs and 356 µs.
+```sh
+RUSTFLAGS="--cfg oxirush_security_hooks" FORM=scalar cargo bench --bench algorithms
+```
 
-## A key kept between messages
+Other operations:
 
-`cipher-context` and `mac-context` time a `CipheringContext` and an
-`IntegrityContext`, which keep the round keys of AES and the subkeys of
-CMAC from one message to the next. The time of one call, in nanoseconds:
+| Operation | Time |
+|-----------|-----:|
+| A key derivation | 1.7 µs |
+| Conceal a SUCI, Profile A | 100 µs |
+| Conceal a SUCI, Profile B | 682 µs |
+| Read a SUCI, Profile A | 76 µs |
+| Read a SUCI, Profile B | 356 µs |
+
+## With a context
+
+A context keeps what AES computes from the key. In nanoseconds:
 
 | | 64 octets, from a key | 64 octets, with a context | 1,500 octets, from a key | 1,500 octets, with a context |
 |---|---|---|---|---|
 | 128-EEA2 | 184 | 132 | 661 | 604 |
 | 128-EIA2 | 341 | 250 | 2,602 | 2,510 |
 
-A context of SNOW 3G or ZUC has nothing to keep but the key, and takes the
-time of the function.
+SNOW 3G and ZUC compute nothing ahead, so a context saves no time.
 
-## What the clearing costs
+## The clearing of the stack and the registers
 
-After each operation the crate sets to zero the stack that the work used
-and the registers. `RUSTFLAGS="--cfg oxirush_security_unwiped"` builds the
-crate without it, and the benchmarks with it:
-
-```sh
-cargo bench --bench algorithms
-RUSTFLAGS="--cfg oxirush_security_unwiped" cargo bench --bench algorithms
-```
-
-The time of one call on 64 octets in nanoseconds, without the clearing and
-with it:
+Each call clears what it used. This costs about 0.1 µs, whatever the length of the message.
+A batch pays it once. For 64 octets, in nanoseconds:
 
 | | Without | With |
 |---|---|---|
@@ -102,14 +74,7 @@ with it:
 | 128-EIA1 | 581 | 704 |
 | 128-EIA3 | 856 | 968 |
 
-The clearing does not grow with the message: it adds 88 to 123 ns to a
-message of 64 octets, and 81 to 120 ns to one of 1500 (for 128-EEA1,
-128-EEA3 and 128-EIA3 on 1500 octets the runs of the two builds overlap).
-A derivation takes 1,593 to 1,604 ns without the clearing and 1,712 to
-1,725 ns with it; SUCI changes by 0.2 % at most, within what its runs
-differ by (2.0 to 4.6 %).
-
-Sixteen messages of 64 octets in one call:
+For 16 messages of 64 octets in one batch, in nanoseconds:
 
 | | Without | With |
 |---|---|---|
@@ -122,27 +87,17 @@ Sixteen messages of 64 octets in one call:
 | 128-EIA2 with keyed contexts | 1,476 | 1,820 |
 | 128-EIA3 | 5,636 | 5,919 |
 
-A batch of 128-EEA1, 128-EIA1 or 128-EIA2 pays 286 to 355 ns for the
-clearing, 6 to 19 % of its time, once for its sixteen messages; for
-128-EEA3 and 128-EIA3 the runs of the two builds overlap. 128-EEA2 pays
-100 ns from keys and 86 ns with keyed contexts.
+A key derivation takes 1.6 µs without the clearing and 1.7 µs with it. To measure without
+the clearing:
 
-The cost is that of the stores: 1,792 octets after AES with a keyed
-context, 2,304 after AES from a key, 4,096 after a message of SNOW 3G or ZUC
-and after a derivation, 18,432 after each algorithm of a batch that runs
-side by side. Each figure is twice what the deepest work of its kind uses.
-On 64 octets the clearing is 12 to 17 % of SNOW 3G and of ZUC, 31 to 35 %
-of 128-EIA2, and it more than triples 128-EEA2 with a keyed context, which
-a batch avoids: sixteen such messages take 2,139 ns one by one and 807 ns
-in one call.
+```sh
+RUSTFLAGS="--cfg oxirush_security_unwiped" cargo bench --bench algorithms
+```
 
-## Several messages in one call
+## Batches
 
-`batch` times N messages, each with its own key and COUNT: `single` is a
-call of `nas_cipher` or `nas_mac` for each, and `batch` one call of
-`batch::cipher` or `batch::mac` for all; `single-context` and
-`batch-context` do the same with a keyed context for each message. The
-times are for the N messages.
+"One by one" is a call for each message, and "a batch" is one call for all. Each message has
+its own key. The time is for all the messages.
 
 64 octets:
 
@@ -166,26 +121,12 @@ times are for the N messages.
 | 128-EIA2 | 10.4 µs | 3.2 µs | 20.9 µs | 4.7 µs | 41.8 µs | 9.3 µs |
 | 128-EIA3 | 26.4 µs | 13.3 µs | 52.9 µs | 20.3 µs | 105.7 µs | 39.8 µs |
 
-Four messages have four SNOW 3G or ZUC generators in the words of a
-128-bit vector: ciphering is 1.6 to 2.1 times as fast as one message after
-the other. From five messages on, this processor has eight generators in a
-256-bit vector (AVX2), and ciphering is 2.4 to 3.2 times as fast. The MACs
-of SNOW 3G and of ZUC gain 1.3 to 2.7 times: their keystream comes from
-the generators side by side, and the evaluation of 128-EIA1 and the sums
-of 128-EIA3 stay one message after the other. 128-EIA2 gains 1.7 to
-4.5 times from CBC-MAC chains that advance together, eight at most.
-
-128-EEA2 has nothing to run side by side: its counter blocks are
-encrypted eight at a time for one message already. Its batch saves the
-clearing, which follows the batch and not each message: 1.6 to 1.9 times
-as fast on 64 octets, 1.1 times on 1,500.
+SNOW 3G, ZUC and 128-EIA2 run several messages side by side. 128-EEA2 does not: its batch
+only saves the clearing.
 
 ## MILENAGE
 
-`milenage` times MILENAGE for one subscriber, from its K and its OPc at
-each call, beside the [`milenage`](https://crates.io/crates/milenage) crate
-0.1.6, whose AES is that of the `aes` crate 0.8 and finds the AES
-instructions itself. The time of one call in nanoseconds:
+One subscriber, in nanoseconds:
 
 | | This crate | Without the clearing | `milenage` 0.1.6 | This crate, `aes` crate | This crate, bitsliced AES | `milenage` 0.1.6, bitsliced AES |
 |---|---:|---:|---:|---:|---:|---:|
@@ -197,28 +138,17 @@ instructions itself. The time of one call in nanoseconds:
 | An AUTS | 258 | 171 | 416 | 479 | 2,036 | 4,274 |
 | The reading of an AUTS | 299 | 221 |  | 516 | 2,677 |  |
 
-The first three columns run on the AES instructions. The fourth is the
-code of a processor without the instructions of the vector code, with the
-hooks of the crate and `FORM=scalar`: the `aes` crate 0.9, which finds AES-NI
-itself here. The last two are this crate and the `milenage` crate with the
-bitsliced AES of their `aes` crates, built with
-`--cfg aes_backend="soft" --cfg aes_force_soft`. The `milenage` crate has
-no function for the vector, the AUTS or their checks: the benchmark builds
-the first two from its functions as its users do.
+- The first three columns use the AES instructions.
+- "`aes` crate" is what a processor without the vector instructions of this crate runs. The
+  `aes` crate still finds the AES instructions here.
+- "Bitsliced AES" is what a processor without AES instructions runs.
+- The `milenage` crate has no function for a vector or an AUTS. The benchmark builds them
+  from its other functions.
 
-A vector is the key expansion, TEMP, then OUT1 to OUT4 side by side; the
-`milenage` crate expands the key for each of its five encryptions. The
-`milenage` crate is faster for OPc, 117 ns against 203, and for f1, 210 ns
-against 245, by what the clearing costs: this crate takes 121 and 130
-without it. For f2345, a vector and an AUTS this crate is 1.6 to 2.3 times
-as fast. On the
-`aes` crate 0.9 this crate pays the clearing and the wiping of the 704
-octets of a key of that crate, which the `milenage` crate does not wipe.
-With the bitsliced AES the encryptions of one key run four at a time.
+The `milenage` crate is faster for OPc and f1, because it does not clear the stack and the
+registers.
 
-`milenage/N/function/form` times N subscribers, each with its K: a call for
-each, or one call of `batch::authentication_vectors` or `batch::check_autn`.
-The time for the N, in microseconds:
+Many subscribers, in microseconds for all of them:
 
 | | 1 | 4 | 8 | 64 | 1,024 |
 |---|---:|---:|---:|---:|---:|
@@ -227,32 +157,14 @@ The time for the N, in microseconds:
 | Checks of an AUTN, a call for each | 0.327 | 1.30 | 2.58 | 20.7 | 333 |
 | Checks of an AUTN, one batch | 0.602 | 0.936 | 1.53 | 10.4 | 166 |
 
-A batch runs the key expansions and the encryptions of eight subscribers
-side by side, and clears the stack once over 18,432 octets, which takes
-longer than a vector: for one subscriber a call is faster, and from four
-the batch. On the `aes` crate a batch of 1,024 vectors takes 305 µs, where
-a call for each takes 518 µs: the jobs run one after the other, and the
-stack is cleared once.
+A batch is slower for one subscriber and faster from four.
 
-## Against other implementations
+## Other implementations
 
-The same inputs to each, a call for each operation, on core 3 of the
-machine above (Go 1.27.4, GCC 15.2), at 39b3491 on 2026-11-15. Each
-implementation ran once a round, in turns, ten rounds of about 0.3 s each:
-a time is the median of the ten, beside the lowest and the highest.
-Cycles and instructions are per operation, the median of those of
-`perf stat` in user mode, between a run of N operations and one of 2N;
-peak memory is that of the whole program. The last column says how much
-slower or faster the other implementation is, by the ratio of the medians:
-"about the same" when the two medians are within 10 % or their ten times
-overlap, since the layout of the code alone moves a time by 7 to 15 %
-between two builds.
-cryptography-rs has the keystream generators, which the program runs with
-the IV of 128-NEA1 and 128-NEA3; its `Ct` types read no table at an index
-from the state, as this crate does. Open5GS is called through
-`ogs_nas_encrypt` and `ogs_nas_mac_calculate`, which its AMF and MME call.
+The same inputs for each, one call for each operation, with Go 1.27.4 and GCC 15.2. "About
+the same" means that the medians are within 10 % or that the ranges overlap.
 
-| Operation | | ns | Lowest and highest | Cycles | Instructions | Allocations | Octets allocated | Peak memory | Against this crate |
+| Operation | Implementation | ns | Lowest and highest | Cycles | Instructions | Allocations | Octets allocated | Peak memory | Against this crate |
 |---|---|---|---|---|---|---|---|---|---|
 | MILENAGE, an authentication vector | oxirush-security | 294.4 | 292.3 to 333.1 | 846 | 1,012 | 0 | 0 | 2.5 MiB | |
 | | milenage 0.3.1 | 1,294 | 1,287 to 1,356 | 3,691 | 4,833 | 0 | 0 | 2.5 MiB | 4.4× slower |
@@ -286,7 +198,16 @@ from the state, as this crate does. Open5GS is called through
 | | Open5GS v2.8.0 | 61,797 | 60,919 to 69,105 | 177,022 | 443,082 | 1 | 1,604 | 1.9 MiB | 9.6× slower |
 | | free5GC nas v1.2.3 | 59,181 | 58,995 to 60,591 | 167,991 | 602,373 | 2 | 1,540 | 6.9 MiB | 9.2× slower |
 
-`benches/compare/compare.sh 3` runs every row on core 3, ten rounds
-(`ROUNDS` sets them). It fetches each implementation at the version that
-it pins, and builds Open5GS's libraries of NAS security; perf may need
-`PERF="sudo -n perf"`.
+- "Cycles" and "Instructions" are for one operation. "Peak memory" is for the whole program.
+- The `Ct` types of cryptography-rs read no table at a secret index, like this crate. The
+  other types of cryptography-rs do.
+- Open5GS is called through `ogs_nas_encrypt` and `ogs_nas_mac_calculate`, as its AMF does.
+
+To run it on core 3:
+
+```sh
+benches/compare/compare.sh 3
+```
+
+The script downloads and builds the other implementations. `ROUNDS` sets the number of rounds
+(10 by default). If `perf` needs root, set `PERF="sudo -n perf"`.

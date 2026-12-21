@@ -15,8 +15,7 @@
    limitations under the License.
 */
 
-//! What 5GS and EPS share: the algorithms, the KDF framing of TS 33.220,
-//! the types of their inputs, and the PLMN and TBCD encodings.
+//! What 5GS and EPS share.
 
 pub(crate) mod aes128;
 pub(crate) mod algo;

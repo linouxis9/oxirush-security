@@ -15,22 +15,9 @@
    limitations under the License.
 */
 
-//! Many subscribers at once, as a home network or a fleet of UEs has them.
+//! MILENAGE for many subscribers, eight side by side on the AES instructions.
 //!
-//! [`authentication_vectors`] and [`check_autn`] give each job
-//! what [`Milenage::authentication_vector`] and [`Milenage::check_autn`]
-//! give it alone. On a processor with the AES instructions the key
-//! expansions of eight subscribers run side by side, and so do their
-//! encryptions, a block of each at a time; the stack and the registers are
-//! cleared once, after the batch. Elsewhere the jobs are one after the
-//! other, with the `aes` crate. The values are the same.
-//!
-//! What runs at a step depends on the number of jobs alone: the time of a
-//! job depends on no key or value of another. The last group of a batch,
-//! when it has fewer than eight jobs, runs as many places side by side as it
-//! has jobs, rounded up to 1, 2, 4 or 8. The stack is cleared after the
-//! batch over 18432 octets, which takes about as long as one vector: for
-//! one or two subscribers, a call for each is faster.
+//! The time of a job depends on no key and no value of another job.
 
 use super::Milenage;
 use super::aka::{AuthenticationVector, UsimResponse, response, vector};
@@ -44,9 +31,7 @@ use crate::common::wipe;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use zeroize::Zeroizing;
 
-/// The authentication vector of a subscriber in a batch: what
-/// [`Milenage::authentication_vector`] takes, and the vector once the batch
-/// has made it.
+/// An authentication vector to make in a batch.
 pub struct VectorJob<'a> {
     subscriber: &'a Milenage,
     rand: &'a Rand,
@@ -56,7 +41,8 @@ pub struct VectorJob<'a> {
 }
 
 impl<'a> VectorJob<'a> {
-    /// The vector of `rand`, `sqn` and `amf` for `subscriber`.
+    /// Creates a job with the parameters of
+    /// [`Milenage::authentication_vector`].
     pub fn new(subscriber: &'a Milenage, rand: &'a Rand, sqn: &'a Sqn, amf: &'a Amf) -> Self {
         Self {
             subscriber,
@@ -67,19 +53,18 @@ impl<'a> VectorJob<'a> {
         }
     }
 
-    /// The vector, once [`authentication_vectors`] has made it:
-    /// `None` before.
+    /// Returns the vector, or `None` before [`authentication_vectors`] has run.
     pub fn vector(&self) -> Option<&AuthenticationVector> {
         self.vector.as_ref()
     }
 
-    /// The vector, taken out of the job.
+    /// Takes the vector out of the job, or `None` before
+    /// [`authentication_vectors`] has run.
     pub fn into_vector(self) -> Option<AuthenticationVector> {
         self.vector
     }
 
-    /// The vector, as the function of one subscriber makes it, with the
-    /// kernel of its K, for a caller that clears after its own work.
+    // The caller clears the stack.
     fn alone(&mut self, kernel: Kernel<'_>) {
         let (subscriber, rand) = (self.subscriber, self.rand.as_octets());
         let temp = Temp::new(
@@ -92,9 +77,7 @@ impl<'a> VectorJob<'a> {
     }
 }
 
-/// The check of an AUTN by a USIM in a batch: what
-/// [`Milenage::check_autn`] takes, and what it gives once the batch has
-/// checked it.
+/// An AUTN to check in a batch.
 pub struct AutnJob<'a> {
     subscriber: &'a Milenage,
     rand: &'a Rand,
@@ -103,7 +86,7 @@ pub struct AutnJob<'a> {
 }
 
 impl<'a> AutnJob<'a> {
-    /// The check of `autn` for the challenge `rand`, by `subscriber`.
+    /// Creates a job with the parameters of [`Milenage::check_autn`].
     pub fn new(subscriber: &'a Milenage, rand: &'a Rand, autn: &'a Autn) -> Self {
         Self {
             subscriber,
@@ -113,21 +96,21 @@ impl<'a> AutnJob<'a> {
         }
     }
 
-    /// What [`Milenage::check_autn`] gives, once [`check_autn`] has
-    /// checked the AUTN: `None` before.
+    /// Returns the result of [`Milenage::check_autn`], or `None` before
+    /// [`check_autn`] has run.
     pub fn response(&self) -> Option<Result<&UsimResponse, SecurityError>> {
         self.response
             .as_ref()
             .map(|response| response.as_ref().map_err(Clone::clone))
     }
 
-    /// What [`Milenage::check_autn`] gives, taken out of the job.
+    /// Takes the result out of the job, or `None` before [`check_autn`] has
+    /// run.
     pub fn into_response(self) -> Option<Result<UsimResponse, SecurityError>> {
         self.response
     }
 
-    /// The check, as the function of one subscriber makes it, with the
-    /// kernel of its K, for a caller that clears after its own work.
+    // The caller clears the stack.
     fn alone(&mut self, kernel: Kernel<'_>) {
         let (subscriber, rand) = (self.subscriber, self.rand.as_octets());
         let temp = Temp::new(
@@ -140,8 +123,12 @@ impl<'a> AutnJob<'a> {
     }
 }
 
-/// Make the authentication vector of each job, which
-/// [`VectorJob::vector`] then gives.
+/// Makes the authentication vector of every job.
+///
+/// Read it with [`VectorJob::vector`]. For one or two subscribers,
+/// [`Milenage::authentication_vector`] is faster.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::Rand;
@@ -183,8 +170,10 @@ pub fn authentication_vectors(jobs: &mut [VectorJob<'_>]) {
     });
 }
 
-/// Check the AUTN of each job, as [`Milenage::check_autn`] does, which
-/// [`AutnJob::response`] then gives.
+/// Checks the AUTN of every job.
+///
+/// Read the result with [`AutnJob::response`]. For one or two subscribers,
+/// [`Milenage::check_autn`] is faster.
 pub fn check_autn(jobs: &mut [AutnJob<'_>]) {
     if jobs.is_empty() {
         return;
@@ -201,8 +190,6 @@ pub fn check_autn(jobs: &mut [AutnJob<'_>]) {
     });
 }
 
-/// The jobs of a batch on the AES instructions, eight subscribers at a
-/// time.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 mod lanes {
     use super::*;
@@ -210,13 +197,11 @@ mod lanes {
     use crate::milenage::aka::{response_of, sqn_and_amf_of, vector_of};
     use crate::milenage::kernel::{Lanes, in1};
 
-    /// How many subscribers are taken together: the AES instructions of a
-    /// processor run the rounds of as many blocks side by side.
+    // The AES instructions of a processor overlap the rounds of as many blocks.
     const GROUP: usize = 8;
 
-    /// Each group of `jobs` through `group`, with as many places side by
-    /// side as it has jobs: 1, 2, 4 or 8. A place without a job takes the
-    /// last job again, whose values it computes and does not keep.
+    // A group has 1, 2, 4 or 8 places. A place without a job takes the last job
+    // again, and its values are not kept.
     macro_rules! by_groups {
         ($instructions:expr, $jobs:expr, $group:ident) => {
             for jobs in $jobs.chunks_mut(GROUP) {
@@ -230,8 +215,7 @@ mod lanes {
         };
     }
 
-    /// The subscribers of a group, side by side: the round keys of their
-    /// K, their OPc and their TEMP.
+    // The round keys, the OPc and the TEMP of each subscriber.
     struct Group<'s, const N: usize> {
         subscribers: [&'s Milenage; N],
         lanes: Lanes<'s, N>,
@@ -240,7 +224,6 @@ mod lanes {
     }
 
     impl<'s, const N: usize> Group<'s, N> {
-        /// The encryptions of TEMP, with the round keys of each K.
         fn new(subscribers: [&'s Milenage; N], lanes: Lanes<'s, N>, rands: [&Rand; N]) -> Self {
             let opc = Zeroizing::new(subscribers.map(|s| u128::from_be_bytes(*s.opc.as_octets())));
             let rand = |at: usize| u128::from_be_bytes(*rands[at].as_octets());
@@ -254,19 +237,17 @@ mod lanes {
             }
         }
 
-        /// OUTi of each subscriber, `i` of 2 to 5.
+        // `i` is 2 to 5.
         fn outputs(&self, i: usize) -> Zeroizing<[u128; N]> {
             self.outputs_of(|at, temp, opc| self.subscribers[at].constants.input(i, temp, opc))
         }
 
-        /// OUT1 of each subscriber, with the IN1 that `in1` gives it.
         fn outputs_1(&self, in1: impl Fn(usize) -> u128) -> Zeroizing<[u128; N]> {
             let constants = |at: usize| &self.subscribers[at].constants;
             self.outputs_of(|at, temp, opc| constants(at).input_1(temp, opc, in1(at)))
         }
 
-        /// The encryptions of what `input` gives each subscriber, side by
-        /// side, with its OPc added.
+        // Encrypts what `input` gives for each subscriber, and adds its OPc.
         fn outputs_of(&self, input: impl Fn(usize, u128, u128) -> u128) -> Zeroizing<[u128; N]> {
             let mut out = Zeroizing::new(core::array::from_fn(|at| {
                 input(at, self.temp[at], self.opc[at])
@@ -276,8 +257,6 @@ mod lanes {
         }
     }
 
-    /// The subscribers of the first `N` places, the last job taking the
-    /// places that have none, and the round keys of their K, side by side.
     fn expanded<'s, const N: usize>(
         instructions: Instructions,
         subscriber: impl Fn(usize) -> &'s Milenage,
@@ -291,7 +270,7 @@ mod lanes {
         by_groups!(instructions, jobs, vector_group);
     }
 
-    /// The vectors of a group of `N` jobs or fewer: OUT1 to OUT4.
+    // `N` jobs or fewer.
     fn vector_group<const N: usize>(instructions: Instructions, jobs: &mut [VectorJob<'_>]) {
         let job = |at: usize| &jobs[at.min(jobs.len() - 1)];
         let (subscribers, schedules) = expanded::<N>(instructions, |at| job(at).subscriber);
@@ -312,8 +291,7 @@ mod lanes {
         by_groups!(instructions, jobs, response_group);
     }
 
-    /// The responses of a group of `N` jobs or fewer: OUT2 to OUT4, then
-    /// OUT1 of the SQN that AK gives.
+    // OUT2 to OUT4, then OUT1 of the SQN that AK gives.
     fn response_group<const N: usize>(instructions: Instructions, jobs: &mut [AutnJob<'_>]) {
         let job = |at: usize| &jobs[at.min(jobs.len() - 1)];
         let (subscribers, schedules) = expanded::<N>(instructions, |at| job(at).subscriber);

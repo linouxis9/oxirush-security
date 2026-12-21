@@ -15,35 +15,20 @@
    limitations under the License.
 */
 
-//! ZUC stream cipher (3GPP TS 35.221 / TS 35.222)
+//! ZUC (TS 35.222): a 16-stage LFSR over GF(2^31 - 1) and a nonlinear function
+//! with two S-boxes.
 //!
-//! A word-oriented stream cipher producing 32-bit keystream words.
-//! Uses a 16-stage LFSR over GF(2^31-1), bit reorganization, and a nonlinear function.
-//!
-//! No memory access and no branch depends on the key or on the state, in
-//! either of two implementations of the generator.
-//!
-//! On an x86-64 or AArch64 processor with the AES and vector instructions,
-//! which is seen when the program runs, [`Zuc`] computes its S-boxes on
-//! those instructions: the module `simd` has that code.
-//!
-//! Elsewhere it is the scalar code of this module. S0 is three rounds of
-//! four-bit S-boxes, each a word that is shifted. S1 is an affine image of
-//! the inversion of GF(2^8), as the S-box of AES is, and is computed from
-//! one round of AES by the `aes` crate, with a bitsliced routine when the
-//! processor has no AES instruction. The reduction modulo 2^31 - 1 has no
-//! branch.
-//!
-//! Compiled-code timing requires target-specific assessment.
+//! No memory access and no branch depends on the key or on the state. The
+//! module `simd` has the code for the AES and vector instructions of x86-64 and
+//! AArch64. Elsewhere this scalar code runs, whose S1 is a round of AES of the
+//! `aes` crate.
 
 use crate::common::ct::{block_to_columns, columns_to_block, linear_map, nibble, nibbles};
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::common::simd;
 use crate::common::wipe;
 
-// ── Constants ──────────────────────────────────────────────────────────────────
-
-/// 15-bit constants d[i] for LFSR initialization
+// The 15-bit constants of the initialization.
 const D: [u16; 16] = [
     0x44D7, 0x26BC, 0x626B, 0x135E, 0x5789, 0x35E2, 0x7135, 0x09AF, 0x4D78, 0x2F13, 0x6BC4, 0x1AF1,
     0x5E26, 0x3C4D, 0x789A, 0x47AC,
@@ -51,24 +36,18 @@ const D: [u16; 16] = [
 
 const P: u32 = 0x7FFFFFFF; // 2^31 - 1
 
-// ── Modular arithmetic mod 2^31-1 ──────────────────────────────────────────────
-
-/// Reduce modulo 2^31 - 1 a sum of fewer than 2^24 values below 2^31 that
-/// is not zero. The result is in [1, 2^31 - 1], with 2^31 - 1 for a
-/// multiple of it, as the LFSR wants, and no step branches.
+// A sum of fewer than 2^24 values below 2^31, not zero, modulo 2^31 - 1.
+//
+// The result is in [1, 2^31 - 1], as the LFSR wants. No step branches.
 #[inline]
 pub(crate) fn mod31(sum: u64) -> u32 {
     const P: u64 = 0x7fff_ffff;
-    // 2^31 is 1 modulo 2^31 - 1: a fold adds what is above bit 30 to what
-    // is below. The first fold leaves less than 2^31 + 2^24. In the second,
-    // what is above bit 30 is at most one, and is added to less than 2^24
-    // when it is one: the result is at most 2^31 - 1. A fold of a number
-    // that is not zero is not zero.
+    // 2^31 is 1 modulo 2^31 - 1. The first fold leaves less than 2^31 + 2^24,
+    // and the second at most 2^31 - 1. A fold of a number that is not zero is
+    // not zero.
     let sum = (sum & P) + (sum >> 31);
     ((sum & P) + (sum >> 31)) as u32
 }
-
-// ── Linear transforms ──────────────────────────────────────────────────────────
 
 #[inline]
 pub(crate) fn l1(x: u32) -> u32 {
@@ -80,16 +59,13 @@ pub(crate) fn l2(x: u32) -> u32 {
     x ^ x.rotate_left(8) ^ x.rotate_left(14) ^ x.rotate_left(22) ^ x.rotate_left(30)
 }
 
-// ── S-boxes ────────────────────────────────────────────────────────────────────
-
-/// The three four-bit S-boxes of S0.
+// The four-bit S-boxes of S0.
 pub(crate) const P1: u64 = nibbles([9, 15, 0, 14, 15, 15, 2, 10, 0, 4, 0, 12, 7, 5, 3, 9]);
 pub(crate) const P2: u64 = nibbles([8, 13, 6, 5, 7, 0, 12, 4, 11, 1, 14, 10, 15, 3, 9, 2]);
 pub(crate) const P3: u64 = nibbles([2, 6, 10, 6, 0, 13, 10, 15, 3, 3, 13, 5, 0, 9, 12, 13]);
 
-/// S0: three rounds that each add to one half of the octet a four-bit
-/// S-box of the other half, then a rotation by five bits. This is how the
-/// designers built the table of the specification.
+// Three rounds that each add to one half of the octet a four-bit S-box of the
+// other half, then a rotation by five bits.
 #[inline]
 fn s0(x: u8) -> u8 {
     let (high, low) = (x >> 4, x & 0x0f);
@@ -99,27 +75,19 @@ fn s0(x: u8) -> u8 {
     ((q3 << 4) | q2).rotate_left(5)
 }
 
-/// The S-box S1 of ZUC is an affine image of the inversion of GF(2^8)
-/// modulo x^8 + x^7 + x^3 + x + 1, and the S-box SR of AES one of the
-/// inversion modulo x^8 + x^4 + x^3 + x + 1. The two fields are the same up
-/// to a GF(2)-linear map, so S1(x) = OUT(SR(IN(x))) + S1_CONSTANT: `S1_IN`
-/// takes the root x of the field of ZUC to the element 0x32 of the field of
-/// AES, which is a root of the same polynomial, and `S1_OUT` with
-/// `S1_CONSTANT` is the affine map that is left. Each array has the image
-/// of the octet with bit `i` alone.
+// S1 is an affine image of the inversion in one field GF(2^8), and the S-box SR
+// of AES in another. The two fields differ by a linear map, so S1(x) =
+// OUT(SR(IN(x))) + S1_CONSTANT. Each array has the image of the octet with bit
+// `i` alone.
 pub(crate) const S1_IN: [u8; 8] = [0x01, 0x32, 0x73, 0x75, 0xd9, 0xe8, 0xcd, 0x2d];
 pub(crate) const S1_OUT: [u8; 8] = [0x4f, 0x90, 0x4b, 0x37, 0x34, 0x42, 0x36, 0x66];
 pub(crate) const S1_CONSTANT: u8 = 0xfe;
 
-/// The S-boxes on the two words of a clock: S0(x0) || S1(x1) || S0(x2) ||
-/// S1(x3) on each.
-///
-/// The four octets that go through S1 take one round of AES together, each
-/// as the low octet of a column of the state of AES, `block`. The first
-/// row of the state has the four octets and the others are zero, so that
-/// every column is (SR(x), 0x63, 0x63, 0x63) after SubBytes and ShiftRows,
-/// and its second row after MixColumns is SR(x) + (2 + 3 + 1) 0x63, which
-/// is SR(x).
+// S0(x0) || S1(x1) || S0(x2) || S1(x3) on each word.
+//
+// The four octets of S1 take one round of AES together, each as the low octet
+// of a column of `block`. The other rows are zero, so the second row after
+// MixColumns is SR(x).
 #[inline]
 fn sboxes(a: u32, b: u32, block: &mut [u8; 16]) -> (u32, u32) {
     let [a0, a1, a2, a3] = a.to_be_bytes();
@@ -142,14 +110,12 @@ fn sboxes(a: u32, b: u32, block: &mut [u8; 16]) -> (u32, u32) {
     )
 }
 
-// ── ZUC state ──────────────────────────────────────────────────────────────────
-
-/// ZUC keystream generator: the LFSR and the two registers of the nonlinear
-/// function, initialized with a key and an IV. The state is wiped on drop.
+/// The keystream generator of ZUC (TS 35.222).
+///
+/// It is wiped when it is dropped.
 pub struct Zuc(Generator);
 
-/// The generator on the vector instructions of the processor when it has
-/// them, and the scalar one otherwise. They give the same words.
+// Both give the same words.
 enum Generator {
     Scalar(Scalar),
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -174,19 +140,18 @@ impl Drop for Zuc {
 
 impl zeroize::ZeroizeOnDrop for Zuc {}
 
-/// The sixteen stages that a key and an IV give: s[i] = k[i] || d[i] ||
-/// iv[i], of 8, 15 and 8 bits.
+// s[i] = k[i] || d[i] || iv[i], of 8, 15 and 8 bits.
 pub(crate) fn load(key: &[u8; 16], iv: &[u8; 16]) -> [u32; 16] {
     core::array::from_fn(|i| (u32::from(key[i]) << 23) | (u32::from(D[i]) << 8) | u32::from(iv[i]))
 }
 
 impl Zuc {
-    /// Initialize ZUC with 128-bit key and 128-bit IV.
+    /// Creates a generator from a 128-bit key and IV.
     pub fn new(key: &[u8; 16], iv: &[u8; 16]) -> Self {
         wipe::message(|| Self::start(key, iv))
     }
 
-    /// The next keystream word.
+    /// Returns the next keystream word.
     pub fn next_word(&mut self) -> u32 {
         wipe::words(|| {
             let mut word = [0];
@@ -195,13 +160,12 @@ impl Zuc {
         })
     }
 
-    /// Fill `words` with the next keystream words.
+    /// Fills `words` with the next keystream words.
     pub fn fill(&mut self, words: &mut [u32]) {
         wipe::words(|| self.words(words));
     }
 
-    /// [`new`](Self::new), for the algorithms of the crate, which wipe
-    /// what they leave once and not at each step.
+    // For the algorithms of the crate, which clear the stack once at their end.
     pub(crate) fn start(key: &[u8; 16], iv: &[u8; 16]) -> Self {
         let mut stages = load(key, iv);
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -214,7 +178,7 @@ impl Zuc {
         Self(Generator::Scalar(scalar))
     }
 
-    /// [`fill`](Self::fill), for the algorithms of the crate.
+    // For the algorithms of the crate, which clear the stack once at their end.
     pub(crate) fn words(&mut self, words: &mut [u32]) {
         match &mut self.0 {
             Generator::Scalar(scalar) => scalar.fill(words),
@@ -224,20 +188,15 @@ impl Zuc {
     }
 }
 
-/// The generator in scalar code: the reference of the vector one, and what
-/// runs where the processor has no instruction for it.
 struct Scalar {
-    /// The sixteen 31-bit stages, in a ring: stage `i` is at `head + i`
-    /// modulo 16.
+    // A ring: stage `i` is at `head + i` modulo 16.
     s: [u32; 16],
-    /// Where stage 0 is. A clock writes the new stage 15 over it and moves
-    /// it by one, in place of moving fifteen stages.
     head: usize,
     r1: u32,
     r2: u32,
     started: bool,
-    /// The AES state that the S-boxes work in. It is part of the generator
-    /// so that it is wiped with it, and not at every clock.
+    // The AES state of the S-boxes. It is here to be wiped once, not at every
+    // clock.
     block: [u8; 16],
 }
 
@@ -253,8 +212,7 @@ impl zeroize::Zeroize for Scalar {
 }
 
 impl Scalar {
-    /// The generator from its sixteen stages after the key and the IV are
-    /// loaded, after the 32 clocks of the initialization.
+    // `s` is what [`load`] gives. Runs the 32 clocks of the initialization.
     fn new(s: [u32; 16]) -> Self {
         let mut z = Self {
             s,
@@ -272,10 +230,9 @@ impl Scalar {
         z
     }
 
-    /// The next keystream word.
     fn next_word(&mut self) -> u32 {
         if !self.started {
-            // TS 35.222 discards one word after initialization, once per state.
+            // The first word after the initialization is discarded.
             let (x0, x1, x2, x3) = self.bit_reorg();
             let _ = self.f(x0, x1, x2, x3);
             self.lfsr_keystream();
@@ -287,36 +244,33 @@ impl Scalar {
         word
     }
 
-    /// Fill `words` with the next keystream words.
     fn fill(&mut self, words: &mut [u32]) {
         for word in words {
             *word = self.next_word();
         }
     }
 
-    /// Stage `index` of the LFSR, s0 to s15.
     #[inline]
     fn stage(&self, index: usize) -> u32 {
         self.s[(self.head + index) & 15]
     }
 
-    /// Shift the LFSR by one stage: `v` is the new s15.
+    // `v` is the new s15.
     #[inline]
     fn shift(&mut self, v: u32) {
         self.s[self.head] = v;
         self.head = (self.head + 1) & 15;
     }
 
-    /// The feedback of the LFSR before reduction: the stages of the
-    /// feedback polynomial, each multiplied by its power of two
-    /// (2^15 s15 + 2^17 s13 + 2^21 s10 + 2^20 s4 + (1 + 2^8) s0).
+    // 2^15 s15 + 2^17 s13 + 2^21 s10 + 2^20 s4 + (1 + 2^8) s0, before
+    // reduction.
     #[inline]
     fn feedback(&self) -> u64 {
         let stage = |index: usize, shift: u32| u64::from(self.stage(index)) << shift;
         stage(15, 15) + stage(13, 17) + stage(10, 21) + stage(4, 20) + stage(0, 8) + stage(0, 0)
     }
 
-    /// Bit Reorganization: extract X0..X3 from LFSR stages.
+    // X0 to X3.
     #[inline]
     fn bit_reorg(&self) -> (u32, u32, u32, u32) {
         let x0 = ((self.stage(15) & 0x7FFF8000) << 1) | (self.stage(14) & 0xFFFF);
@@ -326,14 +280,13 @@ impl Scalar {
         (x0, x1, x2, x3)
     }
 
-    /// Nonlinear function F.
     #[inline]
     fn f(&mut self, x0: u32, x1: u32, x2: u32, x3: u32) -> u32 {
         let w = (x0 ^ self.r1).wrapping_add(self.r2);
         let w1 = self.r1.wrapping_add(x1);
         let w2 = self.r2 ^ x2;
 
-        // Swap halves
+        // Swap the halves.
         let u = (w1 << 16) | (w2 >> 16);
         let v = (w2 << 16) | (w1 >> 16);
 
@@ -343,14 +296,12 @@ impl Scalar {
         w
     }
 
-    /// LFSR clock during initialization (feedback includes W).
     #[inline]
     fn lfsr_init(&mut self, w: u32) {
         let v = mod31(self.feedback() + u64::from(w & P));
         self.shift(v);
     }
 
-    /// LFSR clock during keystream generation.
     #[inline]
     fn lfsr_keystream(&mut self) {
         let v = mod31(self.feedback());
@@ -360,7 +311,6 @@ impl Scalar {
 
 #[cfg(test)]
 impl Zuc {
-    /// Whether every field of the generator, scalar or vector, is zero.
     pub(crate) fn is_wiped(&self) -> bool {
         match &self.0 {
             Generator::Scalar(scalar) => {
@@ -405,8 +355,6 @@ mod tests {
         zeroize::Zeroize::zeroize(&mut zuc);
         assert!(zuc.is_wiped());
     }
-
-    // ── S-boxes ────────────────────────────────────────────────────────────────────
 
     const S0: [u8; 256] = [
         0x3E, 0x72, 0x5B, 0x47, 0xCA, 0xE0, 0x00, 0x33, 0x04, 0xD1, 0x54, 0x98, 0x09, 0xB9, 0x6D,

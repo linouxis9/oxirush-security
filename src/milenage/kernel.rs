@@ -15,13 +15,11 @@
    limitations under the License.
 */
 
-//! The framework of MILENAGE (TS 35.206 §4.1) on the AES of the crate.
+//! The framework of MILENAGE (TS 35.206 §4.1).
 //!
-//! A 128-bit value of the framework is a number whose first octet is the
-//! high one, as TS 35.206 §2.2.3 writes it: rot(x, r) is then a rotation
-//! of the number towards its high bit, and c2 is 1. A block of AES has its
-//! first octet as the low one: the kernel turns the octets around on the
-//! way in and on the way out.
+//! A 128-bit value of the framework has its first octet high, so that rot(x, r)
+//! is a rotation of the number. A block of AES has its first octet low. The
+//! kernel converts.
 
 use super::values::{K, Op, Opc};
 use crate::common::aes128::Aes128;
@@ -32,17 +30,13 @@ use crate::common::wipe;
 use core::fmt;
 use zeroize::Zeroizing;
 
-/// The constants of the framework: c1 to c5, which are added to the inputs
-/// of the second encryption, and r1 to r5, by which they are rotated
-/// (TS 35.206 §4.1).
+/// The constants c1 to c5 and r1 to r5 of MILENAGE.
 ///
-/// [`Constants::default`] has those of TS 35.206 §4.1, which every USIM
-/// of MILENAGE has unless its operator chose others: r1 = 64, r2 = 0,
-/// r3 = 32, r4 = 64, r5 = 96, c1 = 0, and c2 to c5 the numbers 1, 2, 4 and
-/// 8. An operator may choose others (§5.3), as some programmable USIMs let
-/// it: [`Constants::new`] takes them, and
-/// [`Milenage::with_constants`](super::Milenage::with_constants) a
-/// subscriber of such a USIM.
+/// [`Constants::default`] has the standard ones (TS 35.206 §4.1), which almost
+/// every USIM uses. An operator may choose others: pass them to
+/// [`Milenage::with_constants`](super::Milenage::with_constants).
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::milenage::Constants;
@@ -61,27 +55,28 @@ use zeroize::Zeroizing;
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Constants {
-    /// c1 to c5, as numbers whose first octet is the high one.
+    // The first octet is high.
     c: [u128; 5],
-    /// r1 to r5, in bits.
+    // In bits.
     r: [u8; 5],
 }
 
 impl Constants {
-    /// Those of TS 35.206 §4.1.
     const SPECIFIED: Self = Self {
         c: [0, 1, 2, 4, 8],
         r: [64, 0, 32, 64, 96],
     };
 
-    /// The constants c1 to c5, as their sixteen octets, and r1 to r5, in
-    /// bits.
+    /// Creates the constants from c1 to c5, and from r1 to r5 in bits.
     ///
-    /// An r above 127 is [`SecurityError::OutOfRange`] (TS 35.206 §2.3),
-    /// and two pairs (ci, ri) that are the same are
-    /// [`SecurityError::InvalidParameter`] (§5.3). §5.3 also recommends
-    /// that c1 has an even number of ones and c2 to c5 an odd one, which
-    /// is not checked.
+    /// TS 35.206 §5.3 also recommends an even number of ones in c1, and an odd
+    /// number in c2 to c5. This is not checked.
+    ///
+    /// # Errors
+    ///
+    /// - [`OutOfRange`](SecurityError::OutOfRange): an r is above 127.
+    /// - [`InvalidParameter`](SecurityError::InvalidParameter): two pairs of a
+    ///   c and an r are the same.
     pub fn new(c: [[u8; 16]; 5], r: [u8; 5]) -> Result<Self, SecurityError> {
         if let Some(&rotation) = r.iter().find(|rotation| **rotation > 127) {
             return Err(SecurityError::OutOfRange {
@@ -103,27 +98,23 @@ impl Constants {
         Ok(Self { c, r })
     }
 
-    /// The input of the second encryption of OUT1:
-    /// TEMP ⊕ rot(IN1 ⊕ OPc, r1) ⊕ c1.
+    // TEMP ⊕ rot(IN1 ⊕ OPc, r1) ⊕ c1.
     pub(crate) fn input_1(&self, temp: u128, opc: u128, in1: u128) -> u128 {
         temp ^ (in1 ^ opc).rotate_left(self.r[0].into()) ^ self.c[0]
     }
 
-    /// The input of the second encryption of OUTi, for `i` of 2 to 5:
-    /// rot(TEMP ⊕ OPc, ri) ⊕ ci.
+    // rot(TEMP ⊕ OPc, ri) ⊕ ci, for `i` of 2 to 5.
     pub(crate) fn input(&self, i: usize, temp: u128, opc: u128) -> u128 {
         (temp ^ opc).rotate_left(self.r[i - 1].into()) ^ self.c[i - 1]
     }
 }
 
-/// Those of TS 35.206 §4.1.
 impl Default for Constants {
     fn default() -> Self {
         Self::SPECIFIED
     }
 }
 
-/// r1 to r5, then c1 to c5 in hexadecimal digits.
 impl fmt::Debug for Constants {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Constants(r {:?}, c", self.r)?;
@@ -134,7 +125,7 @@ impl fmt::Debug for Constants {
     }
 }
 
-/// IN1 of OUT1: SQN || AMF || SQN || AMF.
+// SQN || AMF || SQN || AMF.
 pub(crate) fn in1(sqn: &[u8; 6], amf: &[u8; 2]) -> u128 {
     let mut half = [0u8; 8];
     half[..6].copy_from_slice(sqn);
@@ -143,18 +134,15 @@ pub(crate) fn in1(sqn: &[u8; 6], amf: &[u8; 2]) -> u128 {
     (half << 64) | half
 }
 
-/// E\[x\]K, for blocks that are numbers whose first octet is the high one.
+// E\[x\]K, for blocks whose first octet is high.
 #[derive(Clone, Copy)]
 pub(crate) enum Kernel<'a> {
-    /// The round keys of K, on the AES instructions.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     Instructions(Instructions, &'a AesSchedule),
-    /// The `aes` crate, with K.
     Portable(&'a Aes128),
 }
 
 impl Kernel<'_> {
-    /// Encrypt each block where it is.
     pub(crate) fn encrypt<const N: usize>(self, blocks: &mut [u128; N]) {
         match self {
             #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -178,9 +166,7 @@ impl Kernel<'_> {
     }
 }
 
-/// Run `work` with the kernel of `k`, in a frame of its own whose stack
-/// and registers are cleared after it: on the AES instructions where the
-/// processor has them, with the `aes` crate elsewhere.
+// Clears the stack and the registers after `work`.
 pub(crate) fn with_kernel<R>(k: &[u8; 16], work: impl FnOnce(Kernel<'_>) -> R) -> R {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     if let Some(instructions) = Instructions::detect() {
@@ -189,8 +175,7 @@ pub(crate) fn with_kernel<R>(k: &[u8; 16], work: impl FnOnce(Kernel<'_>) -> R) -
     wipe::portable(|| with_portable_kernel(k, work))
 }
 
-/// Run `work` with the kernel of `k` on the AES instructions, for a caller
-/// that clears after its own work.
+// The caller clears the stack.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub(crate) fn with_instructions_kernel<R>(
     instructions: Instructions,
@@ -201,14 +186,12 @@ pub(crate) fn with_instructions_kernel<R>(
     work(Kernel::Instructions(instructions, &schedule[0]))
 }
 
-/// Run `work` with the kernel of `k` on the `aes` crate, for a caller that
-/// clears after its own work.
+// The caller clears the stack.
 pub(crate) fn with_portable_kernel<R>(k: &[u8; 16], work: impl FnOnce(Kernel<'_>) -> R) -> R {
     work(Kernel::Portable(&Aes128::new(k)))
 }
 
-/// E\[x\]K for `N` subscribers side by side, each with its K, on the AES
-/// instructions: block `i` is that of subscriber `i`.
+// E\[x\]K for `N` subscribers. Block `i` is that of subscriber `i`.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[derive(Clone, Copy)]
 #[cfg(feature = "batch")]
@@ -222,8 +205,7 @@ pub(crate) struct Lanes<'a, const N: usize> {
     feature = "batch"
 ))]
 impl<const N: usize> Lanes<'_, N> {
-    /// Encrypt each block where it is, with the key of its subscriber, and
-    /// add the OPc of its subscriber when there is one.
+    // Then adds the OPc of each subscriber.
     pub(crate) fn encrypt(self, blocks: &mut [u128; N], opc: Option<&[u128; N]>) {
         for block in blocks.iter_mut() {
             *block = block.swap_bytes();
@@ -235,8 +217,7 @@ impl<const N: usize> Lanes<'_, N> {
     }
 }
 
-/// The work of one call for one RAND: OPc, and TEMP = E\[RAND ⊕ OPc\]K,
-/// from which OUT1 to OUT5 are computed.
+// OPc, and TEMP = E\[RAND ⊕ OPc\]K.
 pub(crate) struct Temp<'a> {
     kernel: Kernel<'a>,
     constants: &'a Constants,
@@ -245,7 +226,6 @@ pub(crate) struct Temp<'a> {
 }
 
 impl<'a> Temp<'a> {
-    /// TEMP of `rand`.
     pub(crate) fn new(
         kernel: Kernel<'a>,
         constants: &'a Constants,
@@ -263,19 +243,17 @@ impl<'a> Temp<'a> {
         }
     }
 
-    /// The input of the second encryption of OUT1, with IN1 of `sqn` and
-    /// `amf`.
+    // The input of the second encryption of OUT1.
     pub(crate) fn input_1(&self, sqn: &[u8; 6], amf: &[u8; 2]) -> u128 {
         self.constants.input_1(*self.temp, *self.opc, in1(sqn, amf))
     }
 
-    /// The input of the second encryption of OUTi, `i` of 2 to 5.
+    // The input of the second encryption of OUTi, `i` of 2 to 5.
     pub(crate) fn input(&self, i: usize) -> u128 {
         self.constants.input(i, *self.temp, *self.opc)
     }
 
-    /// OUT of each input: E\[input\]K ⊕ OPc. The encryptions run side by
-    /// side.
+    // E\[input\]K ⊕ OPc, side by side.
     pub(crate) fn outputs<const N: usize>(&self, inputs: [u128; N]) -> Zeroizing<[u128; N]> {
         let mut blocks = Zeroizing::new(inputs);
         self.kernel.encrypt(&mut blocks);
@@ -285,14 +263,14 @@ impl<'a> Temp<'a> {
         blocks
     }
 
-    /// TEMP, for the tests of the intermediate values of TS 35.207.
+    // For the tests of TS 35.207.
     #[cfg(test)]
     pub(crate) fn temp(&self) -> u128 {
         *self.temp
     }
 }
 
-/// OPc of K and OP: OP ⊕ E\[OP\]K (TS 35.206 §4.1).
+// OP ⊕ E\[OP\]K.
 pub(crate) fn opc_of(k: &K, op: &Op) -> Opc {
     with_kernel(k.as_octets(), |kernel| {
         let op = Zeroizing::new(u128::from_be_bytes(*op.as_octets()));
@@ -303,17 +281,14 @@ pub(crate) fn opc_of(k: &K, op: &Op) -> Opc {
     })
 }
 
-/// The high 64 bits of a block, as octets.
 pub(crate) fn high_64(block: u128) -> [u8; 8] {
     ((block >> 64) as u64).to_be_bytes()
 }
 
-/// The low 64 bits of a block, as octets.
 pub(crate) fn low_64(block: u128) -> [u8; 8] {
     (block as u64).to_be_bytes()
 }
 
-/// The high 48 bits of a block, as octets.
 pub(crate) fn high_48(block: u128) -> [u8; 6] {
     let octets = high_64(block);
     *octets.first_chunk().expect("eight octets")

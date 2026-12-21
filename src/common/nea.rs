@@ -15,21 +15,12 @@
    limitations under the License.
 */
 
-//! The ciphering algorithms of 5GS and EPS (TS 33.501 Annex D.2,
-//! TS 33.401 Annex B.1).
+//! The ciphering algorithms.
 //!
 //! - NEA0, EEA0: null ciphering.
-//! - 128-NEA1, 128-EEA1: SNOW 3G (TS 33.401 Annex B.1.2, TS 35.215 and TS 35.216).
-//! - 128-NEA2, 128-EEA2: AES-128-CTR (TS 33.401 Annex B.1.3).
-//! - 128-NEA3, 128-EEA3: ZUC (TS 33.401 Annex B.1.4, TS 35.221).
-//!
-//! These functions take what the algorithms take: any 32-bit COUNT and a
-//! five-bit [`Bearer`]. They cipher or decipher in place, which is one
-//! operation. A program calls them through a
-//! [`CipheringContext`](crate::CipheringContext), or for a NAS message
-//! through [`nas_5gs::nas_cipher`](crate::nas_5gs::nas_cipher) and
-//! [`nas_eps::nas_cipher`](crate::nas_eps::nas_cipher), which take a NAS
-//! COUNT.
+//! - 128-NEA1, 128-EEA1: SNOW 3G.
+//! - 128-NEA2, 128-EEA2: AES-128 in counter mode.
+//! - 128-NEA3, 128-EEA3: ZUC.
 use crate::common::aes128::{Aes128, RoundKeys};
 use crate::common::error::SecurityError;
 use crate::common::input::{Bearer, Direction, octets_of};
@@ -42,9 +33,9 @@ use crate::common::zuc::Zuc;
 use oxirush_utils::identity::Algorithm;
 use zeroize::{Zeroize, Zeroizing};
 
-/// Cipher or decipher octets in place with `algorithm`.
+/// Ciphers or deciphers octets in place.
 ///
-/// The null algorithm leaves the data as it is.
+/// The null algorithm changes nothing.
 pub fn nea_cipher(
     key: &impl CipheringKey,
     count: u32,
@@ -56,9 +47,8 @@ pub fn nea_cipher(
     cipher_message(key.key_octets(), count, bearer, direction, data, algorithm);
 }
 
-/// Cipher or decipher one message in place with the octets of a key, and
-/// clear what the work left: each algorithm in a frame of its own, as deep
-/// as it goes and no deeper.
+// Each algorithm runs in a frame of its own, so that no more of the stack is
+// cleared than it used.
 pub(crate) fn cipher_message(
     key: &[u8; 16],
     count: u32,
@@ -90,8 +80,7 @@ pub(crate) fn cipher_message(
     }
 }
 
-/// Cipher or decipher octets in place with the octets of a key, for a
-/// caller that clears after its own work.
+// The caller clears the stack.
 #[cfg(feature = "batch")]
 pub(crate) fn cipher_octets(
     key: &[u8; 16],
@@ -109,13 +98,14 @@ pub(crate) fn cipher_octets(
     }
 }
 
-/// Cipher or decipher, as [`nea_cipher`] does, the first `bit_length`
-/// most-significant bits of `data`. Unused low-order bits of the partial
-/// final octet are unchanged.
+/// Ciphers or deciphers the first `bit_length` bits of `data`.
 ///
-/// A `bit_length` above the length of `data` in bits is
-/// [`SecurityError::BitLengthExceedsData`], with the null algorithm too,
-/// and the data is then unchanged.
+/// The other bits are unchanged.
+///
+/// # Errors
+///
+/// [`SecurityError::BitLengthExceedsData`] if `data` is shorter than
+/// `bit_length`, with the null algorithm too. `data` is then unchanged.
 #[cfg(any(test, oxirush_security_hooks))]
 pub fn nea_cipher_bits(
     key: &impl CipheringKey,
@@ -132,8 +122,7 @@ pub fn nea_cipher_bits(
     })
 }
 
-/// Apply a whole-octet cipher to the octets that hold the first
-/// `bit_length` bits, then give the unused bits of the last octet back.
+// Ciphers whole octets, then gives the unused bits of the last one back.
 pub(crate) fn cipher_bits(
     data: &mut [u8],
     bit_length: u64,
@@ -151,9 +140,7 @@ pub(crate) fn cipher_bits(
     Ok(())
 }
 
-/// XOR a keystream of 32-bit words, most significant octet first, into the
-/// data. `fill` gives the next words of the keystream, which are taken
-/// [`KEYSTREAM_WORDS`] at a time. The copy of the keystream is wiped.
+// `fill` gives the next words of the keystream, high octet first.
 fn xor_keystream(data: &mut [u8], mut fill: impl FnMut(&mut [u32])) {
     let mut keystream = [0u32; KEYSTREAM_WORDS];
     for part in data.chunks_mut(4 * KEYSTREAM_WORDS) {
@@ -169,27 +156,14 @@ fn xor_keystream(data: &mut [u8], mut fill: impl FnMut(&mut [u32])) {
             }
         }
     }
-    // A part overwrites the words of the one before it: the array holds
-    // keystream in as many words as the longest part had
+    // The array holds keystream in as many words as the longest part had.
     keystream[..data.len().div_ceil(4).min(KEYSTREAM_WORDS)].zeroize();
 }
 
-/// The number of keystream words that [`xor_keystream`] asks for at a time:
-/// a multiple of three, the number that SNOW 3G makes at once.
+// A multiple of three, the number that SNOW 3G makes at once.
 const KEYSTREAM_WORDS: usize = 48;
 
-// ── NEA1: 128-EEA1 (SNOW 3G keystream) ────────────────────────────────────────
-
-/// Cipher or decipher octets with 128-NEA1 / 128-EEA1 (TS 33.401
-/// Annex B.1.2, TS 35.215 §3).
-///
-/// IV construction (UEA2/UIA2 specification §3.4):
-/// ```text
-/// IV[0] = (BEARER << 27) | (DIRECTION << 26)
-/// IV[1] = COUNT
-/// IV[2] = (BEARER << 27) | (DIRECTION << 26)
-/// IV[3] = COUNT
-/// ```
+// 128-NEA1 (TS 33.401 Annex B.1.2, TS 35.215 §3).
 pub(crate) fn nea1_cipher(
     key: &[u8; 16],
     count: u32,
@@ -206,7 +180,6 @@ pub(crate) fn nea1_cipher(
     xor_keystream(data, |words| snow.words(words));
 }
 
-/// The key words and the IV of SNOW 3G for 128-EEA1.
 pub(crate) fn eea1_key_and_iv(
     key: &[u8; 16],
     count: u32,
@@ -226,18 +199,7 @@ pub(crate) fn eea1_key_and_iv(
     (k, [bearer_dir, count, bearer_dir, count])
 }
 
-// ── NEA2: 128-EEA2 (AES-128-CTR) ──────────────────────────────────────────────
-
-/// Cipher or decipher octets with 128-NEA2 / 128-EEA2 (TS 33.401
-/// Annex B.1.3).
-///
-/// Counter block layout (128 bits):
-/// ```text
-///   Bytes [0..3]:  COUNT (big-endian)
-///   Byte  [4]:     (BEARER << 3) | (DIRECTION << 2)
-///   Bytes [5..7]:  0x000000
-///   Bytes [8..15]: block counter (big-endian u64, starts at 0)
-/// ```
+// 128-NEA2 (TS 33.401 Annex B.1.3).
 #[cfg(any(test, feature = "batch"))]
 pub(crate) fn nea2_cipher(
     key: &[u8; 16],
@@ -256,10 +218,7 @@ pub(crate) fn nea2_cipher(
     nea2_portable(key, count, bearer, direction, data);
 }
 
-/// 128-EEA2 on the AES instructions, with the round keys of the key when
-/// a context has them. Without them, they go from their expansion to the
-/// counter mode without a keyed state between the two, which a message
-/// alone does not need.
+// One message needs no keyed state.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub(crate) fn nea2_instructions(
     instructions: Instructions,
@@ -280,8 +239,6 @@ pub(crate) fn nea2_instructions(
     }
 }
 
-/// 128-EEA2 with the `aes` crate, for a processor without the AES
-/// instructions.
 pub(crate) fn nea2_portable(
     key: &[u8; 16],
     count: u32,
@@ -292,8 +249,7 @@ pub(crate) fn nea2_portable(
     Aes128::new(key).ctr(ctr_prefix(count, bearer, direction), data);
 }
 
-/// 128-EEA2 of octets, of which there are some, with a key and its round
-/// keys, for a caller that clears after its own work.
+// `data` is not empty. The caller clears the stack.
 #[cfg(feature = "batch")]
 pub(crate) fn nea2_cipher_keyed(
     key: &[u8; 16],
@@ -312,8 +268,7 @@ pub(crate) fn nea2_cipher_keyed(
     nea2_portable(key, count, bearer, direction, data);
 }
 
-/// 128-EEA2 of one message with a key and its round keys, and what the
-/// work left cleared.
+// Clears the stack.
 pub(crate) fn nea2_message_keyed(
     key: &[u8; 16],
     round_keys: RoundKeys<'_>,
@@ -333,8 +288,7 @@ pub(crate) fn nea2_message_keyed(
     wipe::portable(|| nea2_portable(key, count, bearer, direction, data));
 }
 
-/// The upper eight octets of the counter blocks of a message, which are
-/// fixed: COUNT, BEARER and DIRECTION.
+// The fixed octets of the counter blocks.
 pub(crate) fn ctr_prefix(count: u32, bearer: Bearer, direction: Direction) -> [u8; 8] {
     let mut prefix = [0u8; 8];
     prefix[0..4].copy_from_slice(&count.to_be_bytes());
@@ -342,20 +296,7 @@ pub(crate) fn ctr_prefix(count: u32, bearer: Bearer, direction: Direction) -> [u
     prefix
 }
 
-// ── NEA3: 128-EEA3 (ZUC keystream) ────────────────────────────────────────────
-
-/// Cipher or decipher octets with 128-NEA3 / 128-EEA3 (TS 33.401
-/// Annex B.1.4, TS 35.221 §3).
-///
-/// IV construction for ZUC:
-/// ```text
-///   Bytes [0..3]:  COUNT (big-endian)
-///   Byte  [4]:     (BEARER << 3) | (DIRECTION << 2)
-///   Bytes [5..7]:  0x000000
-///   Bytes [8..11]: COUNT (big-endian, same as [0..3])
-///   Byte  [12]:    (BEARER << 3) | (DIRECTION << 2)
-///   Bytes [13..15]: 0x000000
-/// ```
+// 128-NEA3 (TS 33.401 Annex B.1.4, TS 35.221 §3).
 pub(crate) fn nea3_cipher(
     key: &[u8; 16],
     count: u32,
@@ -371,12 +312,11 @@ pub(crate) fn nea3_cipher(
     xor_keystream(data, |words| zuc.words(words));
 }
 
-/// The IV of ZUC for 128-EEA3.
 pub(crate) fn eea3_iv(count: u32, bearer: Bearer, direction: Direction) -> [u8; 16] {
     let mut iv = [0u8; 16];
     iv[0..4].copy_from_slice(&count.to_be_bytes());
     iv[4] = (bearer.get() << 3) | (u8::from(direction) << 2);
-    // The upper half repeats the lower one
+    // The upper half repeats the lower one.
     iv.copy_within(0..8, 8);
     iv
 }

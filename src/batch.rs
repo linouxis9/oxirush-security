@@ -15,56 +15,29 @@
    limitations under the License.
 */
 
-//! Several messages or subscribers at once, each with its own key, as an
-//! AMF, an MME, a home network or a load generator has them: with the
-//! feature `batch`.
+//! Many messages or subscribers in one call, each with its own key.
 //!
-//! A batch pays where many messages are protected together. One message
-//! takes about as long through a keyed context as through `aes` with `ctr`
-//! or `cmac`, and a program that protects its messages one at a time needs
-//! none of this.
+//! This needs the `batch` feature. The results are those of a call for each
+//! message. A batch is faster because it runs several of them side by side:
 //!
-//! [`authentication_vectors`] and [`check_autn`] do the same for MILENAGE:
-//! the authentication vectors of many subscribers, or the checks of their
-//! AUTN, with the AES of eight of them side by side.
+//! | Algorithm | Side by side |
+//! |-----------|--------------|
+//! | SNOW 3G, ZUC | 4, or 8 with AVX2 |
+//! | 128-NIA2 (AES) | 8 |
+//! | 128-NEA2 (AES) | 1. A batch still helps with short messages |
+//! | MILENAGE | 8 |
 //!
-//! [`cipher`] and [`mac`] give every message what
-//! [`CipheringContext::cipher`] and [`IntegrityContext::mac`] give
-//! it alone. A message is a job: [`CipherJob`] or [`MacJob`], which holds
-//! its key with its COUNT, its BEARER, its DIRECTION and its algorithm, so
-//! that none of them goes to another message. The jobs of a batch need not
-//! have the same algorithm or the same length.
+//! A processor without the vector and AES instructions runs one after the
+//! other. See [`implementation`](crate::implementation).
 //!
-//! A NAS message gives its job the 32 bits of its NAS COUNT
-//! ([`NasCount::get`](crate::NasCount::get)), and in 5GS the BEARER of its
-//! [`NasConnection`](crate::nas_5gs::NasConnection). A keyed context makes
-//! the job of a message with
-//! [`CipheringContext::job`](crate::CipheringContext::job) or
-//! [`IntegrityContext::job`](crate::IntegrityContext::job), and the batch
-//! then has what the context has computed from the key.
+//! - [`cipher`] and [`mac`] protect messages. The jobs of a batch may have
+//!   different algorithms and lengths.
+//! - [`authentication_vectors`] and [`check_autn`] run MILENAGE for many
+//!   subscribers.
 //!
-//! # What runs side by side
-//!
-//! - 128-EEA1, 128-EIA1, 128-EEA3 and 128-EIA3: SNOW 3G or ZUC generators
-//!   are clocked together, one in each 32-bit word of a vector. There are
-//!   four of them on an x86-64 processor with SSSE3, SSE4.1, AES-NI and
-//!   PCLMULQDQ or an AArch64 one with AES, and eight for more than four
-//!   messages on an x86-64 processor that has AVX2 as well. A generator
-//!   that has given its message its keystream takes the next message of
-//!   the batch.
-//! - 128-EIA2: on the same processors, the key expansions of eight
-//!   messages run together, and so do their CBC-MAC chains, a block of each
-//!   message at a time.
-//! - 128-EEA2: one message after the other. The counter blocks of one
-//!   message are encrypted eight at a time, which leaves nothing for a
-//!   second message to add.
-//!
-//! Elsewhere, and for a batch of one message, the functions call those of
-//! one message. The values are the same in every case.
-//!
-//! What a generator or a chain does at a step depends on the lengths of
-//! the messages: the time of a message does not depend on the octets or
-//! the key of another.
+//! If you have keyed contexts, create the jobs with
+//! [`CipheringContext::job`](crate::CipheringContext::job) and
+//! [`IntegrityContext::job`](crate::IntegrityContext::job).
 
 use crate::common::context::{CipheringContext, IntegrityContext};
 use crate::common::error::SecurityError;
@@ -78,27 +51,27 @@ use crate::common::wipe;
 pub use crate::milenage::batch::{AutnJob, VectorJob, authentication_vectors, check_autn};
 use oxirush_utils::identity::Algorithm;
 
-/// A message to cipher or to decipher in a batch: its key, the COUNT, the
-/// BEARER and the DIRECTION of the algorithm, its octets and its algorithm.
+/// A message to cipher or decipher in a batch.
 pub struct CipherJob<'a> {
     algorithm: Algorithm,
     key: &'a [u8; 16],
-    /// The context that the job comes from, if it comes from one.
     context: Option<&'a CipheringContext>,
     count: u32,
     bearer: Bearer,
     direction: Direction,
-    /// The octets that hold the bits of the message.
+    // The octets that hold the bits of the message.
     data: &'a mut [u8],
-    /// The bits of the last octet that are not of the message, as they
-    /// were, and their place.
+    // The bits of the last octet that are not of the message, and their mask.
     retained: u8,
     unused: u8,
 }
 
 impl<'a> CipherJob<'a> {
-    /// The message `data`, in whole octets, with what
-    /// [`CipheringContext::cipher`] takes, with the key and the algorithm.
+    /// Creates a job for a message of whole octets.
+    ///
+    /// For a NAS message, `count` is [`NasCount::get`](crate::NasCount::get).
+    /// `bearer` is the [`NasConnection`](crate::nas_5gs::NasConnection) in 5GS,
+    /// and [`Bearer::ZERO`](crate::Bearer::ZERO) in EPS.
     pub fn new(
         key: &'a impl CipheringKey,
         count: u32,
@@ -120,8 +93,6 @@ impl<'a> CipherJob<'a> {
         }
     }
 
-    /// The message `data`, in whole octets, with the key and the
-    /// algorithm of a context.
     pub(crate) fn of_context(
         context: &'a CipheringContext,
         count: u32,
@@ -142,13 +113,14 @@ impl<'a> CipherJob<'a> {
         }
     }
 
-    /// The first `bit_length` bits of `data`, with what
-    /// [`CipheringContext::cipher_bits`] takes, with the key and the
-    /// algorithm. The unused
-    /// low-order bits of the last octet stay as they are.
+    /// Creates a job for the first `bit_length` bits of `data`.
     ///
-    /// A `bit_length` that `data` does not have is
-    /// [`SecurityError::BitLengthExceedsData`].
+    /// The other bits are unchanged.
+    ///
+    /// # Errors
+    ///
+    /// [`BitLengthExceedsData`](SecurityError::BitLengthExceedsData) if `data`
+    /// is shorter than `bit_length`.
     pub fn bits(
         key: &'a impl CipheringKey,
         count: u32,
@@ -161,7 +133,6 @@ impl<'a> CipherJob<'a> {
         Self::new(key, count, bearer, direction, data, algorithm).with_bits(bit_length)
     }
 
-    /// The job of the first `bit_length` bits of its data.
     pub(crate) fn with_bits(mut self, bit_length: u64) -> Result<Self, SecurityError> {
         let octets = octets_of(bit_length, self.data.len())?;
         self.data = &mut self.data[..octets];
@@ -171,7 +142,6 @@ impl<'a> CipherJob<'a> {
         Ok(self)
     }
 
-    /// The message through the function of one message.
     fn alone(&mut self) {
         let (count, bearer, direction) = (self.count, self.bearer, self.direction);
         match self.context {
@@ -187,8 +157,6 @@ impl<'a> CipherJob<'a> {
         }
     }
 
-    /// 128-EEA2 of the message on the AES instructions, with the round
-    /// keys of its context when it has them.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     fn aes(&mut self, instructions: crate::common::simd::Instructions) {
         let (count, bearer, direction) = (self.count, self.bearer, self.direction);
@@ -204,7 +172,7 @@ impl<'a> CipherJob<'a> {
         );
     }
 
-    /// Put back the bits of the last octet that are not of the message.
+    // Puts back the bits of the last octet that are not of the message.
     fn restore(&mut self) {
         if let Some(last) = self.data.last_mut() {
             *last = (*last & !self.unused) | self.retained;
@@ -212,8 +180,11 @@ impl<'a> CipherJob<'a> {
     }
 }
 
-/// Cipher or decipher each message of `jobs` in place, which is one
-/// operation. Each call ciphers every job once more.
+/// Ciphers or deciphers the message of every job in place.
+///
+/// A second call with the same jobs undoes the first.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::Algorithm;
@@ -240,8 +211,7 @@ impl<'a> CipherJob<'a> {
 /// assert_eq!(messages[1], alone);
 /// ```
 pub fn cipher(jobs: &mut [CipherJob<'_>]) {
-    // Each piece of work clears what it left: the generators that run
-    // side by side, and the messages that come one after the other
+    // Each piece of work clears what it left.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     let done = lanes::cipher(jobs);
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -259,12 +229,10 @@ pub fn cipher(jobs: &mut [CipherJob<'_>]) {
     }
 }
 
-/// A message whose MAC is computed in a batch: its key, the COUNT, the
-/// BEARER and the DIRECTION of the algorithm, its octets and its algorithm.
+/// A message whose MAC to compute in a batch.
 pub struct MacJob<'a> {
     algorithm: Algorithm,
     key: &'a [u8; 16],
-    /// The context that the job comes from, if it comes from one.
     context: Option<&'a IntegrityContext>,
     count: u32,
     bearer: Bearer,
@@ -274,8 +242,11 @@ pub struct MacJob<'a> {
 }
 
 impl<'a> MacJob<'a> {
-    /// The message `message`, in whole octets, with what
-    /// [`IntegrityContext::mac`] takes, with the key and the algorithm.
+    /// Creates a job for a message of whole octets.
+    ///
+    /// For a NAS message, `count` is [`NasCount::get`](crate::NasCount::get).
+    /// `bearer` is the [`NasConnection`](crate::nas_5gs::NasConnection) in 5GS,
+    /// and [`Bearer::ZERO`](crate::Bearer::ZERO) in EPS.
     pub fn new(
         key: &'a impl IntegrityKey,
         count: u32,
@@ -296,8 +267,6 @@ impl<'a> MacJob<'a> {
         }
     }
 
-    /// The first bits of a message with the key and the algorithm of a
-    /// context.
     pub(crate) fn of_context(
         context: &'a IntegrityContext,
         count: u32,
@@ -317,12 +286,12 @@ impl<'a> MacJob<'a> {
         }
     }
 
-    /// The first `bit_length` bits of `message`, with what
-    /// [`IntegrityContext::mac_bits`] takes, with the key and the
-    /// algorithm.
+    /// Creates a job for the first `bit_length` bits of `message`.
     ///
-    /// A `bit_length` that `message` does not have is
-    /// [`SecurityError::BitLengthExceedsData`].
+    /// # Errors
+    ///
+    /// [`BitLengthExceedsData`](SecurityError::BitLengthExceedsData) if
+    /// `message` is shorter than `bit_length`.
     pub fn bits(
         key: &'a impl IntegrityKey,
         count: u32,
@@ -337,19 +306,17 @@ impl<'a> MacJob<'a> {
         Ok(job)
     }
 
-    /// AES-CMAC with the key of the job, and its round keys on the AES
-    /// instructions, when the job comes from a context that has them.
+    // The round keys of the context, if the job comes from one.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     fn keyed(&self) -> Option<crate::common::nia::CmacKey<'a>> {
         self.context.and_then(IntegrityContext::cmac_key)
     }
 
-    /// The MAC, once [`mac`] has computed it: `None` before.
+    /// Returns the MAC, or `None` before [`mac`] has run.
     pub fn mac(&self) -> Option<u32> {
         self.mac
     }
 
-    /// The MAC through the function of one message.
     fn alone(&mut self) {
         let (count, bearer, direction) = (self.count, self.bearer, self.direction);
         self.mac = Some(match self.context {
@@ -366,8 +333,9 @@ impl<'a> MacJob<'a> {
     }
 }
 
-/// Compute the MAC of each message of `jobs`, which [`MacJob::mac`] then
-/// returns.
+/// Computes the MAC of every job. Read it with [`MacJob::mac`].
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::Algorithm;
@@ -394,9 +362,7 @@ impl<'a> MacJob<'a> {
 /// assert_eq!(jobs[1].mac(), Some(alone));
 /// ```
 pub fn mac(jobs: &mut [MacJob<'_>]) {
-    // Each piece of work clears what it left: the generators and the
-    // chains that run side by side, and the messages that come one after
-    // the other
+    // Each piece of work clears what it left.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     let done = lanes::mac(jobs);
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -414,8 +380,6 @@ pub fn mac(jobs: &mut [MacJob<'_>]) {
     }
 }
 
-/// The messages of a batch as the vector and the AES instructions take
-/// them.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 mod lanes {
     use super::{Algorithm, CipherJob, MacJob};
@@ -431,15 +395,12 @@ mod lanes {
     use crate::common::{snow3g, zuc};
     use zeroize::Zeroizing;
 
-    /// How many messages of 128-EIA2 are taken together: the AES
-    /// instructions of a processor run the rounds of as many blocks side
-    /// by side.
+    // The AES instructions of a processor overlap the rounds of as many blocks.
     const AES_GROUP: usize = 8;
 
-    /// The key of a place of a group that has no message.
+    // For a place of a group without a message.
     const NO_KEY: [u8; 16] = [0; 16];
 
-    /// Compute the MACs of the messages of AES, eight at a time.
     fn mac_aes(instructions: Instructions, jobs: &mut [MacJob<'_>]) {
         let mut jobs = jobs
             .iter_mut()
@@ -451,7 +412,7 @@ mod lanes {
                 *place = Some(job);
                 count += 1;
             }
-            // As many chains side by side as there are messages
+            // As many chains side by side as there are messages.
             match count {
                 0 => break,
                 1 => mac_aes_group::<1>(instructions, &mut group),
@@ -462,7 +423,6 @@ mod lanes {
         }
     }
 
-    /// 128-EIA2 of the first `N` places of `group`.
     fn mac_aes_group<'j, const N: usize>(
         instructions: Instructions,
         group: &mut [Option<&mut MacJob<'j>>; AES_GROUP],
@@ -472,8 +432,8 @@ mod lanes {
             Some(job) => CmacBlocks::new(job.count, job.bearer, job.direction, job.message),
             None => CmacBlocks::new(0, Bearer::ZERO, Direction::Uplink, BitString::whole(&[])),
         });
-        // The round keys and the subkeys of a context, or the octets of
-        // the key
+        // The round keys and the subkeys of a context, or the octets of the
+        // key.
         let macs = if group.iter().flatten().any(|job| job.keyed().is_some()) {
             let key = |job: &MacJob<'j>| job.keyed().unwrap_or(CmacKey::Octets(job.key));
             let keys =
@@ -488,11 +448,8 @@ mod lanes {
         }
     }
 
-    /// Cipher the messages: those of SNOW 3G and those of ZUC on
-    /// generators that run side by side, those of AES one after the other
-    /// on its instructions. Each of the three clears what it left.
-    /// `false` on a processor without the instructions, where nothing is
-    /// done.
+    // Returns `false` on a processor without the instructions, and then does
+    // nothing.
     pub(super) fn cipher(jobs: &mut [CipherJob<'_>]) -> bool {
         let Some(instructions) = Instructions::detect() else {
             return false;
@@ -504,13 +461,11 @@ mod lanes {
             count(Algorithm::Zuc),
             count(Algorithm::Aes),
         );
-        // The counter blocks of a message are encrypted eight at a time:
-        // there is nothing that a second message would add. The work that
-        // goes least deep comes first, so that what is cleared after a
-        // piece of work stays clear after the next.
+        // One message already has its counter blocks encrypted eight at a time.
         //
-        // Each piece of work ends with the bits of its messages that are
-        // not ciphered put back: nothing follows the clearing.
+        // The work that goes least deep comes first, so that what was cleared
+        // stays clear. Each piece of work ends with the bits that are not
+        // ciphered put back.
         if of_aes > 0 {
             let of_aes = jobs.iter_mut().filter(of(Algorithm::Aes));
             wipe::aes(|| {
@@ -539,10 +494,8 @@ mod lanes {
         true
     }
 
-    /// Compute the MACs: those of SNOW 3G and those of ZUC on generators
-    /// that run side by side, those of AES eight chains at a time. Each
-    /// of the three clears what it left. `false` on a processor without
-    /// the instructions, where nothing is done.
+    // Returns `false` on a processor without the instructions, and then does
+    // nothing.
     pub(super) fn mac(jobs: &mut [MacJob<'_>]) -> bool {
         let Some(instructions) = Instructions::detect() else {
             return false;
@@ -568,11 +521,10 @@ mod lanes {
         true
     }
 
-    /// A message that its keystream ciphers.
     struct CipherStream<'j, 'a> {
         job: &'j mut CipherJob<'a>,
         stages: Zeroizing<[u32; 16]>,
-        /// The octets that are ciphered.
+        // In octets.
         done: usize,
     }
 
@@ -611,7 +563,7 @@ mod lanes {
             for (octets, word) in whole.iter_mut().zip(words) {
                 *octets = (u32::from_be_bytes(*octets) ^ word).to_be_bytes();
             }
-            // The last word, of a message that does not end with a word
+            // The last word may be partial.
             if let Some(word) = words.get(whole.len()) {
                 for (octet, key_octet) in rest.iter_mut().zip(word.to_be_bytes()) {
                     *octet ^= key_octet;
@@ -625,7 +577,6 @@ mod lanes {
         }
     }
 
-    /// A message of 128-EIA1, whose MAC takes five keystream words.
     struct Eia1Stream<'j, 'a> {
         job: &'j mut MacJob<'a>,
         stages: Zeroizing<[u32; 16]>,
@@ -667,7 +618,6 @@ mod lanes {
         }
     }
 
-    /// A message of 128-EIA3, whose MAC takes its keystream as it comes.
     struct Eia3Stream<'j, 'a> {
         job: &'j mut MacJob<'a>,
         stages: Zeroizing<[u32; 16]>,

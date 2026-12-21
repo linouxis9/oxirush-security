@@ -17,33 +17,11 @@
 
 //! The types of the keys and of the values of an authentication.
 //!
-//! A key is never printed. An identity and a value that travels in clear
-//! always are, whole: a SUPI, a SUCI, a 5G-GUTI, a PLMN, RAND, AUTN, a
-//! home network public key.
-//!
-//! A key has a type of its own, so that a function takes the key that its
-//! clause names and no other: KNASenc does not compile where KNASint is
-//! expected, nor CK where IK is. Each type:
-//!
-//! - is built from its octets with `new` or `from_slice`, and gives them
-//!   back with `as_octets`, and in no other way. Each takes a reference:
-//!   an array passed by value would leave a copy where the program cannot
-//!   wipe it;
-//! - is wiped when it is dropped, and is not `Copy`: a copy is a `clone`
-//!   that the program writes, and that is wiped in its turn;
-//! - prints as its name with `{:?}`, without its octets;
-//! - compares in a time that does not depend on where two values differ.
-//!
-//! RAND and AUTN have types of the same shape, built, viewed and compared
-//! in the same way. They are not keys: `{:?}` prints their octets, and
-//! they are not wiped.
-//!
-//! The keys that both systems have are here. Those of the 5GS hierarchy are
-//! in [`nas_5gs`](crate::nas_5gs) and those of the EPS one in
-//! [`nas_eps`](crate::nas_eps), under the names of TS 33.501 and TS 33.401.
+//! A key is wiped when it is dropped, is not `Copy`, and never prints its
+//! octets. It is built from a reference: an array passed by value would leave a
+//! copy. RAND and AUTN are public: they print their octets and are not wiped.
 
-/// What a key type and the type of a public value share: the type, how it
-/// is built from its octets and viewed as them, and its comparison.
+// What a key and a public value share.
 macro_rules! octets_type {
     ($(#[$attribute:meta])* $name:ident, $octets:literal) => {
         $(#[$attribute])*
@@ -51,14 +29,18 @@ macro_rules! octets_type {
         pub struct $name([u8; $octets]);
 
         impl $name {
-            #[doc = concat!("From its ", stringify!($octets), " octets.")]
+            #[doc = concat!("Creates it from ", stringify!($octets), " octets.")]
             pub const fn new(octets: &[u8; $octets]) -> Self {
                 Self(*octets)
             }
 
+            /// Creates it from a slice.
+            ///
+            /// # Errors
+            ///
             #[doc = concat!(
-                "From a slice of ", stringify!($octets), " octets. Another length is ",
-                "[`SecurityError::InvalidKeyLength`](crate::SecurityError::InvalidKeyLength)."
+                "[`InvalidKeyLength`](crate::SecurityError::InvalidKeyLength) if the slice is ",
+                "not ", stringify!($octets), " octets long."
             )]
             pub fn from_slice(octets: &[u8]) -> Result<Self, $crate::common::error::SecurityError> {
                 match octets.try_into() {
@@ -71,7 +53,7 @@ macro_rules! octets_type {
                 }
             }
 
-            /// Its octets.
+            /// Returns the octets.
             pub const fn as_octets(&self) -> &[u8; $octets] {
                 &self.0
             }
@@ -94,8 +76,6 @@ macro_rules! octets_type {
 }
 pub(crate) use octets_type;
 
-/// Define a key type: wiped when it is dropped, and printed without its
-/// octets.
 macro_rules! key {
     ($(#[$attribute:meta])* $name:ident, $octets:literal) => {
         $crate::common::keys::octets_type! {
@@ -120,8 +100,6 @@ macro_rules! key {
 }
 pub(crate) use key;
 
-/// Name the keys of 128 bits that an integrity algorithm or a ciphering
-/// algorithm takes.
 macro_rules! algorithm_keys {
     ($role:ident: $($name:ident),+) => {$(
         impl $crate::common::keys::sealed::Key128 for $name {
@@ -135,8 +113,7 @@ macro_rules! algorithm_keys {
 }
 pub(crate) use algorithm_keys;
 
-/// What the key traits rest on. A program outside the crate cannot name
-/// it, and so cannot implement them for a type of its own.
+// A program cannot implement the key traits for its own types.
 pub(crate) mod sealed {
     pub trait Key128 {
         fn key_octets(&self) -> &[u8; 16];
@@ -147,18 +124,19 @@ pub(crate) mod sealed {
     }
 }
 
-/// A key of an integrity algorithm: KNASint, KRRCint or KUPint, of 5GS or
-/// of EPS. The types of [`nas_5gs`](crate::nas_5gs) and of
-/// [`nas_eps`](crate::nas_eps) implement it, and no other type can.
+/// A key of an integrity algorithm: KNASint, KRRCint or KUPint.
+///
+/// The key types of [`nas_5gs`](crate::nas_5gs) and [`nas_eps`](crate::nas_eps)
+/// implement it. You cannot implement it for your own type.
 pub trait IntegrityKey: sealed::Key128 {}
 
-/// A key of a ciphering algorithm: KNASenc, KRRCenc or KUPenc, of 5GS or
-/// of EPS. The types of [`nas_5gs`](crate::nas_5gs) and of
-/// [`nas_eps`](crate::nas_eps) implement it, and no other type can.
+/// A key of a ciphering algorithm: KNASenc, KRRCenc or KUPenc.
+///
+/// The key types of [`nas_5gs`](crate::nas_5gs) and [`nas_eps`](crate::nas_eps)
+/// implement it. You cannot implement it for your own type.
 pub trait CipheringKey: sealed::Key128 {}
 
-// The unit tests of the algorithms take their keys as octets, which the
-// test data of 3GPP is written in.
+// The unit tests take their keys as octets.
 #[cfg(test)]
 impl sealed::Key128 for [u8; 16] {
     fn key_octets(&self) -> &[u8; 16] {
@@ -171,15 +149,13 @@ impl IntegrityKey for [u8; 16] {}
 impl CipheringKey for [u8; 16] {}
 
 key! {
-    /// CK, the ciphering key of an authentication (TS 33.102 §6.3).
+    /// CK, the ciphering key of an authentication.
     Ck, 16
 }
 key! {
-    /// IK, the integrity key of an authentication (TS 33.102 §6.3).
+    /// IK, the integrity key of an authentication.
     Ik, 16
 }
-/// Define the type of a value that a network sends in clear: printed with
-/// its octets, and not wiped.
 macro_rules! public_value {
     ($(#[$attribute:meta])* $name:ident, $octets:literal) => {
         $crate::common::keys::octets_type! {
@@ -201,8 +177,11 @@ macro_rules! public_value {
 pub(crate) use public_value;
 
 public_value! {
-    /// RAND, the challenge of an authentication. A network sends it in
-    /// clear: `{:?}` prints its octets, and it is not wiped.
+    /// RAND, the random challenge of an authentication.
+    ///
+    /// It is not secret: `{:?}` prints its octets, and it is not wiped.
+    ///
+    /// # Examples
     ///
     /// ```
     /// use oxirush_security::Rand;
@@ -219,15 +198,16 @@ public_value! {
     Rand, 16
 }
 public_value! {
-    /// AUTN, the authentication token: SQN xor AK, AMF and MAC
-    /// (TS 33.102 §6.3.2). A network sends it in clear: `{:?}` prints its
-    /// octets, and it is not wiped.
+    /// AUTN, the token that proves to a UE that the challenge is from its
+    /// network.
+    ///
+    /// It holds SQN ⊕ AK, the AMF and the MAC (TS 33.102 §6.3.2). It is not
+    /// secret: `{:?}` prints its octets, and it is not wiped.
     Autn, 16
 }
 
 impl Autn {
-    /// SQN xor AK, the first six octets, which the derivations of KAUSF
-    /// and of KASME take.
+    /// Returns SQN ⊕ AK, the first six octets.
     pub fn sqn_xor_ak(&self) -> &[u8; 6] {
         self.0.first_chunk().expect("AUTN has sixteen octets")
     }

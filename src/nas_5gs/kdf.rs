@@ -15,7 +15,7 @@
    limitations under the License.
 */
 
-//! 5GS key derivation per 3GPP TS 33.501 Annex A.
+//! The key derivations of TS 33.501 Annex A.
 
 use super::keys::{
     AccessKey, HresStar, HxresStar, KAmf, KAusf, KGnb, KIab, KN3iwf, KNasEnc, KNasInt, KRrcEnc,
@@ -30,7 +30,7 @@ use crate::nas_eps::KAsme;
 use oxirush_utils::identity::Algorithm;
 use zeroize::Zeroizing;
 
-/// FC of the algorithm key derivation function (TS 33.501 Annex A.8).
+// TS 33.501 Annex A.8.
 const FC_ALGORITHM_KEY: u8 = 0x69;
 
 fn ck_ik(ck: &Ck, ik: &Ik) -> Zeroizing<[u8; 32]> {
@@ -40,12 +40,19 @@ fn ck_ik(ck: &Ck, ik: &Ik) -> Zeroizing<[u8; 32]> {
     key
 }
 
-/// Derive KAUSF from CK || IK (TS 33.501 Annex A.2, FC=0x6A).
+/// Derives KAUSF from CK and IK, in the home network and the UE (TS 33.501
+/// Annex A.2).
 ///
-/// `sn_name` is the serving network name, such as
-/// `5G:mnc093.mcc208.3gppnetwork.org`, and `autn` the AUTN of the
-/// authentication, whose SQN xor AK the derivation takes. A name longer
-/// than 65535 octets is [`SecurityError::InputTooLong`].
+/// - `sn_name` is the serving network name, such as
+///   `5G:mnc093.mcc208.3gppnetwork.org`.
+/// - `autn` is the AUTN of the authentication.
+///
+/// # Errors
+///
+/// [`InputTooLong`](SecurityError::InputTooLong) if `sn_name` is longer than
+/// 65,535 octets.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::nas_5gs::derive_kausf;
@@ -76,10 +83,17 @@ pub fn derive_kausf(ck: &Ck, ik: &Ik, sn_name: &[u8], autn: &Autn) -> Result<KAu
     })
 }
 
-/// Derive KSEAF from KAUSF (TS 33.501 Annex A.6, FC=0x6C).
+/// Derives KSEAF from KAUSF (TS 33.501 Annex A.6).
 ///
-/// An `sn_name` longer than 65535 octets is
-/// [`SecurityError::InputTooLong`].
+/// `sn_name` is the serving network name, such as
+/// `5G:mnc093.mcc208.3gppnetwork.org`.
+///
+/// # Errors
+///
+/// [`InputTooLong`](SecurityError::InputTooLong) if `sn_name` is longer than
+/// 65,535 octets.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::nas_5gs::{KAusf, derive_kseaf};
@@ -98,19 +112,20 @@ pub fn derive_kseaf(kausf: &KAusf, sn_name: &[u8]) -> Result<KSeaf, SecurityErro
     })
 }
 
-/// Derive KAMF from KSEAF (TS 33.501 Annex A.7, FC=0x6D).
+/// Derives KAMF from KSEAF (TS 33.501 Annex A.7).
 ///
-/// `supi` is the SUPI as the derivation takes it, its identity alone: the
-/// digits of an IMSI or the NAI of another SUPI, without the `imsi-` or
-/// `nai-` that the service based interfaces write in front (Annex A.7.0).
-/// `Supi::identity` of oxirush-utils gives it,
-/// whichever form the SUPI came in. One longer than 65,535 octets is
-/// [`SecurityError::InputTooLong`].
+/// - `supi` is the identity without `imsi-` or `nai-` in front: the digits of
+///   an IMSI, for example. `Supi::identity` of `oxirush-utils` returns it.
+/// - `abba` is the ABBA that the network sent, `[0x00, 0x00]` in general.
 ///
-/// `abba` is the ABBA parameter, `[0x00, 0x00]` in the releases so far
-/// (Annex A.7.1). One that is not 2 to 255 octets long, the lengths that
-/// its information element has (TS 24.501 §9.11.3.10), is
-/// [`SecurityError::InvalidParameter`].
+/// # Errors
+///
+/// - [`InputTooLong`](SecurityError::InputTooLong): `supi` is longer than
+///   65,535 octets.
+/// - [`InvalidParameter`](SecurityError::InvalidParameter): `abba` is not 2 to
+///   255 octets long.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::nas_5gs::{KSeaf, derive_kamf};
@@ -135,8 +150,9 @@ pub fn derive_kamf(kseaf: &KSeaf, supi: &str, abba: &[u8]) -> Result<KAmf, Secur
     })
 }
 
-/// Derive KNASenc, the NAS ciphering key of `algorithm`, from KAMF
-/// (TS 33.501 Annex A.8, algorithm type distinguisher 0x01).
+/// Derives KNASenc, the NAS ciphering key of `algorithm` (TS 33.501 Annex A.8).
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::Algorithm;
@@ -154,8 +170,9 @@ pub fn derive_knas_enc(kamf: &KAmf, algorithm: Algorithm) -> KNasEnc {
     })
 }
 
-/// Derive KNASint, the NAS integrity key of `algorithm`, from KAMF
-/// (TS 33.501 Annex A.8, algorithm type distinguisher 0x02).
+/// Derives KNASint, the NAS integrity key of `algorithm` (TS 33.501 Annex A.8).
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::Algorithm;
@@ -173,8 +190,7 @@ pub fn derive_knas_int(kamf: &KAmf, algorithm: Algorithm) -> KNasInt {
     })
 }
 
-/// RES* or XRES* (TS 33.501 Annex A.4, FC=0x6B): the 128 least significant
-/// bits of the KDF over the serving network name, RAND and RES or XRES.
+// For RES\* and XRES\*: the last 128 bits of the KDF.
 fn response_star(
     ck: &Ck,
     ik: &Ik,
@@ -193,12 +209,17 @@ fn response_star(
     Ok(low_128(&full))
 }
 
-/// Compute RES*, in a UE, from the RES of its USIM (TS 33.501 Annex A.4,
-/// FC=0x6B).
+/// Computes RES\* in the UE, from the RES of the USIM (TS 33.501 Annex A.4).
 ///
-/// A `res` that is not 4 to 16 octets long, the lengths of RES
-/// (TS 33.102 §6.3.7), is [`SecurityError::InvalidParameter`], and an
-/// `sn_name` longer than 65535 octets [`SecurityError::InputTooLong`].
+/// `sn_name` is the serving network name, such as
+/// `5G:mnc093.mcc208.3gppnetwork.org`.
+///
+/// # Errors
+///
+/// - [`InvalidParameter`](SecurityError::InvalidParameter): `res` is not 4 to
+///   16 octets long.
+/// - [`InputTooLong`](SecurityError::InputTooLong): `sn_name` is longer than
+///   65,535 octets.
 pub fn compute_res_star(
     ck: &Ck,
     ik: &Ik,
@@ -211,12 +232,16 @@ pub fn compute_res_star(
     })
 }
 
-/// Compute XRES*, in the home network, from XRES (TS 33.501 Annex A.4,
-/// FC=0x6B). [`XresStar::accepts`] compares the RES* of a UE with it.
+/// Computes XRES\* in the home network, from XRES (TS 33.501 Annex A.4).
 ///
-/// An `xres` that is not 4 to 16 octets long is
-/// [`SecurityError::InvalidParameter`], and an `sn_name` longer than 65535
-/// octets [`SecurityError::InputTooLong`].
+/// Compare the RES\* of the UE with it with [`XresStar::accepts`].
+///
+/// # Errors
+///
+/// - [`InvalidParameter`](SecurityError::InvalidParameter): `xres` is not 4 to
+///   16 octets long.
+/// - [`InputTooLong`](SecurityError::InputTooLong): `sn_name` is longer than
+///   65,535 octets.
 pub fn compute_xres_star(
     ck: &Ck,
     ik: &Ik,
@@ -229,9 +254,9 @@ pub fn compute_xres_star(
     })
 }
 
-/// Compute HRES*, in the SEAF, from the RES* of a UE: the 128 least
-/// significant bits of SHA-256(RAND || RES*) (TS 33.501 Annex A.5).
-/// [`HxresStar::accepts`] compares it with the HXRES* of the AUSF.
+/// Computes HRES\* in the SEAF, from the RES\* of the UE (TS 33.501 Annex A.5).
+///
+/// Compare it with the HXRES\* of the AUSF with [`HxresStar::accepts`].
 pub fn compute_hres_star(rand: &Rand, res_star: &ResStar) -> HresStar {
     wipe::derivation(|| {
         let parts: [&[u8]; 2] = [rand.as_octets(), res_star.as_octets()];
@@ -239,8 +264,9 @@ pub fn compute_hres_star(rand: &Rand, res_star: &ResStar) -> HresStar {
     })
 }
 
-/// Compute HXRES*, in the AUSF, from XRES*: the 128 least significant bits
-/// of SHA-256(RAND || XRES*) (TS 33.501 Annex A.5).
+/// Computes HXRES\* in the AUSF, from XRES\* (TS 33.501 Annex A.5).
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::Rand;
@@ -261,14 +287,14 @@ pub fn compute_hxres_star(rand: &Rand, xres_star: &XresStar) -> HxresStar {
     })
 }
 
-/// Derive KgNB from KAMF and the uplink NAS COUNT of 3GPP access
-/// (TS 33.501 Annex A.9, FC=0x6E, access type distinguisher 0x01).
+/// Derives KgNB from KAMF, for 3GPP access (TS 33.501 Annex A.9).
 ///
-/// `ul_nas_count` is the uplink NAS COUNT of the message that started the
-/// derivation, a SECURITY MODE COMPLETE or a SERVICE REQUEST for instance,
-/// as a [`NasCount`]. At an N2 handover with a KAMF change and at a
-/// handover from EPS it is [`AccessKeyCount::Handover`] (§6.9.2.3.3,
-/// §8.4.2).
+/// `ul_nas_count` is the uplink [`NasCount`] of the message that led to the
+/// derivation, such as a SECURITY MODE COMPLETE or a SERVICE REQUEST. Use
+/// [`AccessKeyCount::Handover`] for an N2 handover with a new KAMF and for a
+/// handover from EPS.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::NasCount;
@@ -288,9 +314,10 @@ pub fn derive_kgnb(kamf: &KAmf, ul_nas_count: impl Into<AccessKeyCount>) -> KGnb
     })
 }
 
-/// Derive KN3IWF, which is also KWAGF, KTNGF, and KTWIF, from KAMF and the
-/// uplink NAS COUNT of non-3GPP access (TS 33.501 Annex A.9, FC=0x6E,
-/// access type distinguisher 0x02).
+/// Derives KN3IWF from KAMF, for non-3GPP access (TS 33.501 Annex A.9).
+///
+/// KWAGF, KTNGF and KTWIF are derived in the same way. `ul_nas_count` is the
+/// uplink NAS COUNT of the non-3GPP access.
 pub fn derive_kn3iwf(kamf: &KAmf, ul_nas_count: NasCount) -> KN3iwf {
     wipe::derivation(|| {
         let count = ul_nas_count.get().to_be_bytes();
@@ -298,14 +325,10 @@ pub fn derive_kn3iwf(kamf: &KAmf, ul_nas_count: NasCount) -> KN3iwf {
     })
 }
 
-/// Derive KRRCenc, the RRC ciphering key of `algorithm`, from KgNB, or
-/// from the KSN of a secondary node (TS 33.501 Annex A.8, algorithm type
-/// distinguisher 0x03).
+/// Derives KRRCenc, the RRC ciphering key of `algorithm` (TS 33.501 Annex A.8).
 ///
-/// With S-KgNB as the key this is also the derivation of an SgNB
-/// (TS 33.401 Annex A.19), like the three functions that follow:
-/// [`nas_eps::derive_skgnb`](crate::nas_eps::derive_skgnb) gives it as a
-/// [`KGnb`].
+/// `key` is KgNB, or KSN in a secondary node. For an SgNB in EPS, use the
+/// [`KGnb`] of [`nas_eps::derive_skgnb`](crate::nas_eps::derive_skgnb).
 pub fn derive_krrc_enc(key: &impl NodeKey, algorithm: Algorithm) -> KRrcEnc {
     wipe::derivation(|| {
         let key = algorithm_key(key.key_octets(), FC_ALGORITHM_KEY, 0x03, algorithm.into());
@@ -313,8 +336,9 @@ pub fn derive_krrc_enc(key: &impl NodeKey, algorithm: Algorithm) -> KRrcEnc {
     })
 }
 
-/// Derive KRRCint, the RRC integrity key of `algorithm`, from KgNB or KSN
-/// (TS 33.501 Annex A.8, algorithm type distinguisher 0x04).
+/// Derives KRRCint, the RRC integrity key of `algorithm` (TS 33.501 Annex A.8).
+///
+/// `key` is as in [`derive_krrc_enc`].
 pub fn derive_krrc_int(key: &impl NodeKey, algorithm: Algorithm) -> KRrcInt {
     wipe::derivation(|| {
         let key = algorithm_key(key.key_octets(), FC_ALGORITHM_KEY, 0x04, algorithm.into());
@@ -322,8 +346,10 @@ pub fn derive_krrc_int(key: &impl NodeKey, algorithm: Algorithm) -> KRrcInt {
     })
 }
 
-/// Derive KUPenc, the user plane ciphering key of `algorithm`, from KgNB
-/// or KSN (TS 33.501 Annex A.8, algorithm type distinguisher 0x05).
+/// Derives KUPenc, the user plane ciphering key of `algorithm` (TS 33.501 Annex
+/// A.8).
+///
+/// `key` is as in [`derive_krrc_enc`].
 pub fn derive_kup_enc(key: &impl NodeKey, algorithm: Algorithm) -> KUpEnc {
     wipe::derivation(|| {
         let key = algorithm_key(key.key_octets(), FC_ALGORITHM_KEY, 0x05, algorithm.into());
@@ -331,8 +357,10 @@ pub fn derive_kup_enc(key: &impl NodeKey, algorithm: Algorithm) -> KUpEnc {
     })
 }
 
-/// Derive KUPint, the user plane integrity key of `algorithm`, from KgNB
-/// or KSN (TS 33.501 Annex A.8, algorithm type distinguisher 0x06).
+/// Derives KUPint, the user plane integrity key of `algorithm` (TS 33.501 Annex
+/// A.8).
+///
+/// `key` is as in [`derive_krrc_enc`].
 pub fn derive_kup_int(key: &impl NodeKey, algorithm: Algorithm) -> KUpInt {
     wipe::derivation(|| {
         let key = algorithm_key(key.key_octets(), FC_ALGORITHM_KEY, 0x06, algorithm.into());
@@ -348,14 +376,17 @@ fn out_of_range(field: &'static str, maximum: u32, got: u32) -> SecurityError {
     }
 }
 
-/// Derive KNG-RAN* for a target gNB (TS 33.501 Annex A.11, FC=0x70). The
-/// target takes it as its KgNB.
+/// Derives KNG-RAN\*, which becomes the KgNB of a target gNB (TS 33.501 Annex
+/// A.11).
 ///
-/// `base_key` is NH when the NCC increases, otherwise the current KgNB.
-/// `arfcn_dl` is the NR-ARFCN of the target PCell SSB (three octets).
+/// - `base_key` is NH if the NCC increases, and the current KgNB otherwise.
+/// - `pci` is the physical cell identity of the target, 0 to 1007.
+/// - `arfcn_dl` is the NR-ARFCN of the SSB of the target, 0 to 3279165.
 ///
-/// A `pci` above 1007 or an `arfcn_dl` above 3279165 is
-/// [`SecurityError::OutOfRange`].
+/// # Errors
+///
+/// [`OutOfRange`](SecurityError::OutOfRange) if `pci` or `arfcn_dl` is too
+/// large.
 pub fn derive_kng_ran_star(
     base_key: &impl AccessKey,
     pci: u16,
@@ -373,15 +404,18 @@ pub fn derive_kng_ran_star(
     })
 }
 
-/// Derive KNG-RAN* for a target ng-eNB (TS 33.501 Annex A.12, FC=0x71).
-/// The target takes it as its Kng-eNB.
+/// Derives KNG-RAN\*, which becomes the Kng-eNB of a target ng-eNB (TS 33.501
+/// Annex A.12).
 ///
-/// `base_key` is NH when the NCC increases, otherwise the current KgNB or
-/// Kng-eNB. EARFCN-DL is always three octets here, unlike KeNB* in
-/// TS 33.401.
+/// - `base_key` is NH if the NCC increases, and the current KgNB or Kng-eNB
+///   otherwise.
+/// - `pci` is the physical cell identity of the target, 0 to 503.
+/// - `earfcn_dl` is the downlink EARFCN of the target, 0 to 262143.
 ///
-/// A `pci` above 503 or an `earfcn_dl` above 262143 is
-/// [`SecurityError::OutOfRange`].
+/// # Errors
+///
+/// [`OutOfRange`](SecurityError::OutOfRange) if `pci` or `earfcn_dl` is too
+/// large.
 pub fn derive_kng_ran_star_ng_enb(
     base_key: &impl AccessKey,
     pci: u16,
@@ -399,10 +433,11 @@ pub fn derive_kng_ran_star_ng_enb(
     })
 }
 
-/// Derive the Next Hop parameter NH (TS 33.501 Annex A.10, FC=0x6F).
+/// Derives the next NH, the Next Hop key of a handover (TS 33.501 Annex A.10).
 ///
-/// `sync_input` is KgNB for the first NH, and the NH before it for each
-/// one after.
+/// `sync_input` is KgNB for the first NH, then the previous NH.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::NasCount;
@@ -421,8 +456,10 @@ pub fn derive_nh(kamf: &KAmf, sync_input: &impl AccessKey) -> Nh {
     wipe::derivation(|| Nh::new(&derive(kamf.as_octets(), 0x6F, &[sync_input.key_octets()])))
 }
 
-/// Map KAMF to KASME' for idle 5GS to EPS mobility (TS 33.501 Annex A.14.1, FC=0x73).
-/// `ul_nas_count` is the COUNT used by the mobility-triggering 5GS NAS message.
+/// Derives KASME' from KAMF, for idle mobility to EPS (TS 33.501 Annex A.14.1).
+///
+/// `ul_nas_count` is the uplink NAS COUNT of the 5GS message that started the
+/// move.
 pub fn derive_mapped_kasme_idle(kamf: &KAmf, ul_nas_count: NasCount) -> KAsme {
     wipe::derivation(|| {
         let count = ul_nas_count.get().to_be_bytes();
@@ -430,8 +467,9 @@ pub fn derive_mapped_kasme_idle(kamf: &KAmf, ul_nas_count: NasCount) -> KAsme {
     })
 }
 
-/// Map KAMF to KASME' for a handover from 5GS to EPS (TS 33.501
-/// Annex A.14.2, FC=0x74).
+/// Derives KASME' from KAMF, for a handover to EPS (TS 33.501 Annex A.14.2).
+///
+/// `dl_nas_count` is the downlink NAS COUNT of 5GS.
 pub fn derive_mapped_kasme_handover(kamf: &KAmf, dl_nas_count: NasCount) -> KAsme {
     wipe::derivation(|| {
         let count = dl_nas_count.get().to_be_bytes();
@@ -439,10 +477,12 @@ pub fn derive_mapped_kasme_handover(kamf: &KAmf, dl_nas_count: NasCount) -> KAsm
     })
 }
 
-/// Map KASME to KAMF' for idle EPS to 5GS mobility (TS 33.501
-/// Annex A.15.1, FC=0x75). `tau_ul_nas_count` is the uplink NAS COUNT of
-/// the TRACKING AREA UPDATE REQUEST that the REGISTRATION REQUEST has. The
-/// NAS COUNTs of the new 5G NAS security context start at zero.
+/// Derives KAMF' from KASME, for idle mobility from EPS (TS 33.501 Annex
+/// A.15.1).
+///
+/// `tau_ul_nas_count` is the uplink NAS COUNT of the TRACKING AREA UPDATE
+/// REQUEST inside the REGISTRATION REQUEST. The NAS COUNTs of the new 5GS
+/// context start at 0.
 pub fn derive_mapped_kamf_idle(kasme: &KAsme, tau_ul_nas_count: NasCount) -> KAmf {
     wipe::derivation(|| {
         let count = tau_ul_nas_count.get().to_be_bytes();
@@ -450,23 +490,23 @@ pub fn derive_mapped_kamf_idle(kasme: &KAsme, tau_ul_nas_count: NasCount) -> KAm
     })
 }
 
-/// Map KASME to KAMF' for a handover from EPS to 5GS (TS 33.501
-/// Annex A.15.2, FC=0x76). `nh` is the NH of EPS that the source MME
-/// gives.
+/// Derives KAMF' from KASME, for a handover from EPS (TS 33.501 Annex A.15.2).
+///
+/// `nh` is the NH that the source MME gives.
 pub fn derive_mapped_kamf_handover(kasme: &KAsme, nh: &crate::nas_eps::Nh) -> KAmf {
     wipe::derivation(|| KAmf::new(&derive(kasme.as_octets(), 0x76, &[nh.as_octets()])))
 }
 
-/// KAMF-to-KAMF' mobility direction (TS 33.501 Annex A.13).
+/// The procedure for which [`derive_kamf_prime`] derives a new KAMF.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KamfMobilityDirection {
-    /// Idle mobility uses the uplink NAS COUNT and direction value `0x00`.
+    /// Idle mobility. Uses the uplink NAS COUNT.
     IdleMobility,
-    /// Handover uses the downlink NAS COUNT and direction value `0x01`.
+    /// A handover. Uses the downlink NAS COUNT.
     Handover,
 }
 
-/// Derive KAMF' for horizontal 5GS mobility (TS 33.501 Annex A.13, FC=0x72).
+/// Derives KAMF', the new KAMF of a move between AMFs (TS 33.501 Annex A.13).
 pub fn derive_kamf_prime(
     kamf: &KAmf,
     direction: KamfMobilityDirection,
@@ -482,18 +522,23 @@ pub fn derive_kamf_prime(
     })
 }
 
-/// Derive KAMF' for idle mobility using the uplink NAS COUNT.
+/// Derives KAMF' for idle mobility, from the uplink NAS COUNT.
+///
+/// Same as [`derive_kamf_prime`] with [`KamfMobilityDirection::IdleMobility`].
 pub fn derive_kamf_prime_idle(kamf: &KAmf, ul_nas_count: NasCount) -> KAmf {
     derive_kamf_prime(kamf, KamfMobilityDirection::IdleMobility, ul_nas_count)
 }
 
-/// Derive KAMF' for handover using the downlink NAS COUNT.
+/// Derives KAMF' for a handover, from the downlink NAS COUNT.
+///
+/// Same as [`derive_kamf_prime`] with [`KamfMobilityDirection::Handover`].
 pub fn derive_kamf_prime_handover(kamf: &KAmf, dl_nas_count: NasCount) -> KAmf {
     derive_kamf_prime(kamf, KamfMobilityDirection::Handover, dl_nas_count)
 }
 
-/// Derive KSN for dual connectivity from the KgNB or Kng-eNB of the master
-/// node (TS 33.501 Annex A.16, FC=0x79).
+/// Derives KSN, the key of a secondary node (TS 33.501 Annex A.16).
+///
+/// `kgnb` is the KgNB or Kng-eNB of the master node.
 pub fn derive_ksn(kgnb: &KGnb, sn_counter: u16) -> KSn {
     wipe::derivation(|| {
         KSn::new(&derive(
@@ -514,10 +559,19 @@ fn checked_procedure_counter(counter: u16) -> Result<[u8; 2], SecurityError> {
     }
 }
 
-/// Derive SoR-MAC-IAUSF (TS 33.501 Annex A.17, FC=0x77).
+/// Computes SoR-MAC-IAUSF, which protects a steering of roaming (TS 33.501
+/// Annex A.17).
 ///
-/// Counter freshness and replay state are procedural responsibilities of the
-/// caller. `None` omits P2/L2; `Some(&[])` includes a zero-length P2/L2 pair.
+/// `None` leaves the optional parameter out. `Some(&[])` is different: it
+/// includes an empty one.
+///
+/// The caller must never use a counter twice.
+///
+/// # Errors
+///
+/// - [`InvalidParameter`](SecurityError::InvalidParameter): the counter is 0.
+/// - [`InputTooLong`](SecurityError::InputTooLong): a parameter is longer than
+///   65,535 octets.
 pub fn derive_sor_mac_ausf(
     kausf: &KAusf,
     header: &[u8],
@@ -539,7 +593,13 @@ pub fn derive_sor_mac_ausf(
     })
 }
 
-/// Derive SoR-MAC-IUE/XMAC-IUE (TS 33.501 Annex A.18, FC=0x78).
+/// Computes SoR-MAC-IUE, the acknowledgement of the UE (TS 33.501 Annex A.18).
+///
+/// In the home network, the same value is SoR-XMAC-IUE.
+///
+/// # Errors
+///
+/// [`InvalidParameter`](SecurityError::InvalidParameter) if the counter is 0.
 pub fn derive_sor_mac_ue(kausf: &KAusf, counter: u16) -> Result<[u8; 16], SecurityError> {
     wipe::derivation(|| {
         let counter = checked_procedure_counter(counter)?;
@@ -548,7 +608,16 @@ pub fn derive_sor_mac_ue(kausf: &KAusf, counter: u16) -> Result<[u8; 16], Securi
     })
 }
 
-/// Derive UPU-MAC-IAUSF (TS 33.501 Annex A.19, FC=0x7B).
+/// Computes UPU-MAC-IAUSF, which protects a UE parameters update (TS 33.501
+/// Annex A.19).
+///
+/// The caller must never use a counter twice.
+///
+/// # Errors
+///
+/// - [`InvalidParameter`](SecurityError::InvalidParameter): the counter is 0.
+/// - [`InputTooLong`](SecurityError::InputTooLong): a parameter is longer than
+///   65,535 octets.
 pub fn derive_upu_mac_ausf(
     kausf: &KAusf,
     upu_data: &[u8],
@@ -562,7 +631,13 @@ pub fn derive_upu_mac_ausf(
     })
 }
 
-/// Derive UPU-MAC-IUE/XMAC-IUE (TS 33.501 Annex A.20, FC=0x7C).
+/// Computes UPU-MAC-IUE, the acknowledgement of the UE (TS 33.501 Annex A.20).
+///
+/// In the home network, the same value is UPU-XMAC-IUE.
+///
+/// # Errors
+///
+/// [`InvalidParameter`](SecurityError::InvalidParameter) if the counter is 0.
 pub fn derive_upu_mac_ue(kausf: &KAusf, counter: u16) -> Result<[u8; 16], SecurityError> {
     wipe::derivation(|| {
         let counter = checked_procedure_counter(counter)?;
@@ -571,31 +646,32 @@ pub fn derive_upu_mac_ue(kausf: &KAusf, counter: u16) -> Result<[u8; 16], Securi
     })
 }
 
-/// Usage distinguisher for TS 33.501 Annex A.22 key derivation.
+/// The key that [`derive_tnap_usage_key`] derives.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum TnapKeyUsage {
-    /// KTIPSec.
+    /// KTIPSec, for IPsec.
     Ipsec = 0x01,
-    /// KTNAP.
+    /// KTNAP, for the access point.
     Tnap = 0x02,
-    /// KFT.
+    /// KFT, for a fast transition.
     FastTransition = 0x03,
 }
 
-/// Derive KTIPSec, KTNAP, or KFT from KTNGF, which [`derive_kn3iwf`] gives
-/// (TS 33.501 Annex A.22, FC=0x84).
+/// Derives KTIPSec, KTNAP or KFT from KTNGF (TS 33.501 Annex A.22).
+///
+/// [`derive_kn3iwf`] gives KTNGF.
 pub fn derive_tnap_usage_key(ktngf: &KN3iwf, usage: TnapKeyUsage) -> KTnap {
     wipe::derivation(|| KTnap::new(&derive(ktngf.as_octets(), 0x84, &[&[usage as u8]])))
 }
 
-/// Typed IAB IP address used by TS 33.501 Annex A.23.
+/// The IP address of an IAB node or donor, for [`derive_kiab`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IabIpAddress {
-    /// IPv4 address.
+    /// An IPv4 address.
     V4([u8; 4]),
-    /// IPv6 address.
+    /// An IPv6 address.
     V6([u8; 16]),
 }
 
@@ -608,8 +684,10 @@ impl IabIpAddress {
     }
 }
 
-/// Derive KIAB from the KgNB of the IAB node, or its S-KgNB, and the IP
-/// addresses of the donor and of the node (TS 33.501 Annex A.23).
+/// Derives KIAB, the key between an IAB donor and an IAB node (TS 33.501 Annex
+/// A.23).
+///
+/// `kgnb` is the KgNB or the S-KgNB of the IAB node.
 pub fn derive_kiab(kgnb: &KGnb, donor: IabIpAddress, node: IabIpAddress) -> KIab {
     wipe::derivation(|| {
         let parameters = [donor.octets(), node.octets()];
@@ -617,12 +695,11 @@ pub fn derive_kiab(kgnb: &KGnb, donor: IabIpAddress, node: IabIpAddress) -> KIab
     })
 }
 
-/// Derive KASME_SRVCC from KAMF for SRVCC to UTRAN CS (TS 33.501 Annex A.21,
-/// FC=0x7D). `dl_nas_count` is the current downlink 5G NAS COUNT; the AMF
-/// then increments it, and the UE estimates it from four LSBs (Annex J,
-/// steps 2 and 10).
-/// [`nas_eps::derive_ck_ik_srvcc`](crate::nas_eps::derive_ck_ik_srvcc)
-/// takes it as a KASME.
+/// Derives KASME_SRVCC from KAMF, for SRVCC to UTRAN (TS 33.501 Annex A.21).
+///
+/// `dl_nas_count` is the current downlink NAS COUNT of 5GS. The AMF increments
+/// it after this. Pass the result to
+/// [`nas_eps::derive_ck_ik_srvcc`](crate::nas_eps::derive_ck_ik_srvcc).
 pub fn derive_kasme_srvcc(kamf: &KAmf, dl_nas_count: NasCount) -> KAsme {
     wipe::derivation(|| {
         let count = dl_nas_count.get().to_be_bytes();

@@ -15,24 +15,22 @@
    limitations under the License.
 */
 
-//! Algorithm selection from the capabilities of a UE, for 5GS and EPS.
+//! Selection of the algorithms from the security capability of a UE.
 //!
-//! A UE security capability gives one octet to the ciphering algorithms
-//! and one to the integrity algorithms. TS 24.501 §9.11.3.54 and TS 24.301
-//! §9.9.3.34 both assign bit 8 to algorithm 0, bit 7 to algorithm 1, bit 6
-//! to algorithm 2 and bit 5 to algorithm 3, so one function reads the octet
-//! of either system.
+//! 5GS and EPS give the same bit of an octet to the same algorithm: bit 8 to
+//! algorithm 0, down to bit 5 for algorithm 3 (TS 24.501 §9.11.3.54, TS 24.301
+//! §9.9.3.34).
 
 use oxirush_utils::identity::Algorithm;
 
-/// The integrity algorithms that an operator prefers by default: 2, then 1,
-/// then 3. The null algorithm is left out: ordinary signalling must not use
-/// it.
+/// The default order of the integrity algorithms: 2, 1, 3.
+///
+/// The null algorithm is not in it: normal signalling must be protected.
 pub const DEFAULT_INTEGRITY_PREFERENCE: &[Algorithm] =
     &[Algorithm::Aes, Algorithm::Snow3g, Algorithm::Zuc];
 
-/// The ciphering algorithms that an operator prefers by default: 2, then 1,
-/// then 3, then the null algorithm.
+/// The default order of the ciphering algorithms: 2, 1, 3, then the null
+/// algorithm.
 pub const DEFAULT_CIPHERING_PREFERENCE: &[Algorithm] = &[
     Algorithm::Aes,
     Algorithm::Snow3g,
@@ -40,14 +38,16 @@ pub const DEFAULT_CIPHERING_PREFERENCE: &[Algorithm] = &[
     Algorithm::Null,
 ];
 
-/// The first integrity algorithm of an operator's `preference` that the UE
-/// supports (TS 33.401 §7.2.4.3.1, TS 33.501 §6.7.1); `None` when it
-/// supports none of them.
+/// Returns the first integrity algorithm of `preference` that the UE supports,
+/// or `None` if there is none.
 ///
-/// `capability` is the octet of the integrity algorithms of a UE security
-/// capability: 5G-IA0 to 5G-IA7 or EIA0 to EIA7. A preference with
-/// [`Algorithm::Null`] permits null integrity, which is for
-/// unauthenticated emergency sessions only.
+/// `capability` is the octet of the UE security capability that has 5G-IA0 to
+/// 5G-IA7, or EIA0 to EIA7.
+///
+/// Put [`Algorithm::Null`] in `preference` only for an unauthenticated
+/// emergency session: it permits messages without protection.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::Algorithm;
@@ -64,12 +64,13 @@ pub fn select_integrity_algorithm(capability: u8, preference: &[Algorithm]) -> O
         .find(|algorithm| supported(capability, (*algorithm).into()))
 }
 
-/// The first ciphering algorithm of an operator's `preference` that the UE
-/// supports (TS 33.401 §7.2.4.3.1, TS 33.501 §6.7.1); `None` when it
-/// supports none of them.
+/// Returns the first ciphering algorithm of `preference` that the UE supports,
+/// or `None` if there is none.
 ///
-/// `capability` is the octet of the ciphering algorithms: 5G-EA0 to 5G-EA7
-/// or EEA0 to EEA7.
+/// `capability` is the octet of the UE security capability that has 5G-EA0 to
+/// 5G-EA7, or EEA0 to EEA7.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::Algorithm;
@@ -86,8 +87,7 @@ pub fn select_ciphering_algorithm(capability: u8, preference: &[Algorithm]) -> O
         .find(|algorithm| supported(capability, (*algorithm).into()))
 }
 
-/// Whether the capability octet has the bit of an algorithm: bit 8 for
-/// algorithm 0 down to bit 5 for algorithm 3.
+// Bit 8 for algorithm 0, down to bit 5 for algorithm 3.
 fn supported(capability: u8, identifier: u8) -> bool {
     capability & (0x80 >> identifier) != 0
 }

@@ -202,12 +202,10 @@ pub fn hmac_secrets(name: &str, key: &[u8], message: &[u8]) -> Vec<Secret> {
     ]
 }
 
-/// What MILENAGE handles for a RAND, with K and OPc (TS 35.206 §4.1), each
-/// as its octets and as the number that holds them: OPc, TEMP, the input
-/// and the encryption of the input of OUT1 to OUT5, and the two halves of
-/// each OUT, where OUT1 has the SQN and the AMF of `in1`. The halves are
-/// apart, so that a case leaves out what its operation returns in clear:
-/// MAC-A and MAC-S are the halves of OUT1, and RES the low half of OUT2.
+/// What MILENAGE computes from K, OPc and a RAND, as octets and as numbers.
+///
+/// The two halves of each output are apart, so that a case can leave out what
+/// its operation returns.
 pub fn milenage_secrets(
     k: &[u8; 16],
     opc: &[u8; 16],

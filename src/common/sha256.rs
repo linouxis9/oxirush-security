@@ -15,30 +15,22 @@
    limitations under the License.
 */
 
-//! SHA-256 and HMAC-SHA-256 that leave no key material behind.
+//! SHA-256 and HMAC-SHA-256 that leave no key behind.
 //!
-//! SHA-256 is that of the `sha2` crate. With its `zeroize` feature the
-//! hasher wipes its chaining value, which is as sensitive as the key it
-//! absorbed, and its block buffer when it is dropped.
-//!
-//! HMAC is the framing of RFC 2104 over that hasher, written here: the
-//! `hmac` crate wipes its two hash states in the same way, but its
-//! `new_from_slice` leaves the block of the key and its `finalize` the
-//! inner hash in their stack frames. Here both are wiped.
+//! HMAC is written here because the `hmac` crate leaves the block of the key
+//! and the inner hash on the stack.
 
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-// The hasher and the AES key schedule wipe themselves on drop only with the
-// `zeroize` features of their crates: this fails to compile without them.
+// Fails to compile without the `zeroize` features, which wipe the hasher and
+// the AES key schedule.
 const _: fn() = || {
     fn wiped_on_drop<T: zeroize::ZeroizeOnDrop>() {}
     wiped_on_drop::<Sha256>();
     wiped_on_drop::<aes::Aes128Enc>();
 };
 
-/// SHA-256 (FIPS 180-4) of the concatenation of `parts`, in a buffer that
-/// is wiped on drop.
 pub(crate) fn sha256(parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
     let mut hash = Sha256::new();
     for part in parts {
@@ -49,13 +41,12 @@ pub(crate) fn sha256(parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
     digest
 }
 
-/// HMAC-SHA-256 (RFC 2104).
 pub(crate) fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     hmac_sha256_of(key, |message| message.update(data))
 }
 
-/// HMAC-SHA-256 of the message that `write` gives the hasher, part after
-/// part: the message is nowhere else in memory.
+// `write` gives the message to the hasher, so that it is nowhere else in
+// memory.
 pub(crate) fn hmac_sha256_of(key: &[u8], write: impl FnOnce(&mut Sha256)) -> [u8; 32] {
     // The key, hashed when it is longer than a block, then padded with zeros
     let mut pad = Zeroizing::new([0u8; 64]);

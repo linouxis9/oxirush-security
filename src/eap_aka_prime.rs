@@ -15,10 +15,15 @@
    limitations under the License.
 */
 
-//! The keys of EAP-AKA' (RFC 9048, which obsoletes RFC 5448), the method of
-//! the primary authentication of 5GS beside 5G AKA (TS 33.501 §6.1.3.1 and
-//! Annex F): CK' and IK' of the access network's name, then the keys that
-//! PRF' derives of them and of the peer's identity, whose EMSK gives KAUSF.
+//! The keys of EAP-AKA' (RFC 9048), the other authentication method of 5GS.
+//!
+//! First [`derive_ck_ik_prime`] binds CK and IK to the name of the network.
+//! Then [`Keys::derive`] gives the keys of the EAP exchange, and
+//! [`Keys::kausf`] gives KAUSF.
+//!
+//! This module has the keys only. It does not encode EAP packets.
+//!
+//! # Examples
 //!
 //! ```
 //! use oxirush_security::eap_aka_prime::{Keys, derive_ck_ik_prime};
@@ -45,42 +50,42 @@ use crate::common::wipe;
 use crate::nas_5gs::KAusf;
 
 key! {
-    /// CK', the ciphering key of AKA bound to the access network's name
-    /// (RFC 9048 §3.3).
+    /// CK', the CK bound to the name of the network.
     CkPrime, 16
 }
 key! {
-    /// IK', the integrity key of AKA bound to the access network's name
-    /// (RFC 9048 §3.3).
+    /// IK', the IK bound to the name of the network.
     IkPrime, 16
 }
 key! {
-    /// K_encr, the key of AT_ENCR_DATA (RFC 9048 §3.3).
+    /// K_encr, the key of AT_ENCR_DATA.
     KEncr, 16
 }
 key! {
-    /// K_aut, the key of AT_MAC (RFC 9048 §3.3).
+    /// K_aut, the key of AT_MAC.
     KAut, 32
 }
 key! {
-    /// K_re, the key of fast re-authentication (RFC 9048 §3.3).
+    /// K_re, the key of a fast re-authentication.
     KRe, 32
 }
 key! {
-    /// MSK, the Master Session Key (RFC 9048 §3.3).
+    /// The MSK, the Master Session Key.
     Msk, 64
 }
 key! {
-    /// EMSK, the Extended Master Session Key (RFC 9048 §3.3).
+    /// The EMSK, the Extended Master Session Key. It starts with KAUSF.
     Emsk, 64
 }
 
 impl KAut {
-    /// The value of the AT_MAC of `packet` (RFC 9048 §3.4.2, RFC 4187
-    /// §10.15): the first 128 bits of HMAC-SHA-256 keyed with K_aut over
-    /// the EAP packet whose AT_MAC value is 16 zeros. A sender writes it
-    /// there; a receiver zeros the value that it received, and compares it
-    /// with this one by [`constant_time_eq`](crate::constant_time_eq).
+    /// Returns the value of AT_MAC for `packet` (RFC 9048 §3.4.2).
+    ///
+    /// `packet` is the whole EAP packet, with 16 zeros as the value of AT_MAC.
+    /// A sender then writes the result there.
+    ///
+    /// A receiver keeps the received value, puts zeros in its place, and
+    /// compares the two with [`constant_time_eq`](crate::constant_time_eq).
     pub fn mac(&self, packet: &[u8]) -> [u8; 16] {
         wipe::derivation(|| {
             let full = Zeroizing::new(crate::common::sha256::hmac_sha256(self.as_octets(), packet));
@@ -89,21 +94,23 @@ impl KAut {
     }
 }
 
-/// FC of the derivation of CK' and IK' (TS 33.402 Annex A.2).
+// TS 33.402 Annex A.2.
 const FC: u8 = 0x20;
 
-/// The octets of the keys that PRF' gives: K_encr, K_aut, K_re, MSK and
-/// EMSK, in this order (RFC 9048 §3.3), of seven blocks of HMAC-SHA-256.
+// K_encr, K_aut, K_re, MSK and EMSK, in this order (RFC 9048 §3.3).
 const KEYING: usize = 16 + 32 + 32 + 64 + 64;
 const BLOCKS: usize = KEYING.div_ceil(32);
 
-/// CK' and IK' of an authentication vector's CK, IK and AUTN for the
-/// access network `network_name` (RFC 9048 §3.3; TS 33.402 Annex A.2): the
-/// KDF of CK || IK with FC 0x20, the network name and SQN xor AK; CK' is the
-/// first 128 bits of its output, IK' the last.
+/// Derives CK' and IK' from an authentication vector and the name of the access
+/// network.
 ///
-/// A network name longer than 65535 octets is
-/// [`SecurityError::InputTooLong`].
+/// In 5GS, `network_name` is the serving network name, such as
+/// `5G:mnc093.mcc208.3gppnetwork.org`.
+///
+/// # Errors
+///
+/// [`InputTooLong`](SecurityError::InputTooLong) if `network_name` is longer
+/// than 65,535 octets.
 pub fn derive_ck_ik_prime(
     ck: &Ck,
     ik: &Ik,
@@ -124,9 +131,7 @@ pub fn derive_ck_ik_prime(
     })
 }
 
-/// The keys of a full authentication with EAP-AKA' (RFC 9048 §3.3): MK =
-/// PRF'(IK' | CK', "EAP-AKA'" | Identity), cut into K_encr, K_aut, K_re, MSK
-/// and EMSK.
+/// The keys of a full authentication.
 pub struct Keys {
     k_encr: KEncr,
     k_aut: KAut,
@@ -136,10 +141,10 @@ pub struct Keys {
 }
 
 impl Keys {
-    /// The keys of CK' and IK' for the peer `identity`, as the
-    /// EAP-Response/Identity or AT_IDENTITY gave it; in 5GS, the SUPI (TS
-    /// 33.501 Annex F). PRF'(K, S) is T1 | T2 | ..., Tn = HMAC-SHA-256(K,
-    /// Tn-1 | S | n) (RFC 9048 §3.4.1).
+    /// Derives the keys for the peer `identity`.
+    ///
+    /// `identity` is the text of the EAP-Response/Identity or of AT_IDENTITY.
+    /// In 5GS it is the SUPI.
     pub fn derive(ck_prime: &CkPrime, ik_prime: &IkPrime, identity: &[u8]) -> Self {
         wipe::derivation(|| {
             let mut key = Zeroizing::new([0; 32]);
@@ -173,33 +178,32 @@ impl Keys {
         })
     }
 
-    /// K_encr.
+    /// Returns K_encr.
     pub fn k_encr(&self) -> &KEncr {
         &self.k_encr
     }
 
-    /// K_aut.
+    /// Returns K_aut.
     pub fn k_aut(&self) -> &KAut {
         &self.k_aut
     }
 
-    /// K_re.
+    /// Returns K_re.
     pub fn k_re(&self) -> &KRe {
         &self.k_re
     }
 
-    /// The MSK.
+    /// Returns the MSK.
     pub fn msk(&self) -> &Msk {
         &self.msk
     }
 
-    /// The EMSK.
+    /// Returns the EMSK.
     pub fn emsk(&self) -> &Emsk {
         &self.emsk
     }
 
-    /// KAUSF: the 256 most significant bits of the EMSK (TS 33.501 Annex
-    /// F).
+    /// Returns KAUSF, the first 256 bits of the EMSK.
     pub fn kausf(&self) -> KAusf {
         KAusf::new(self.emsk.as_octets()[..32].try_into().expect("32 octets"))
     }

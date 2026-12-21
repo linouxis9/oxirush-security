@@ -15,11 +15,10 @@
    limitations under the License.
 */
 
-//! AES-128 with a key: the round keys that a context keeps for the AES
-//! instructions of a processor that has them with the vector code, and the
-//! `aes` crate for a processor without them.
+//! AES-128: the round keys of a context for the AES instructions, and the `aes`
+//! crate for a processor without them.
 //!
-//! A block that is a number has its first octet as the low one.
+//! A block that is a number has its first octet low.
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::common::simd::{AesSchedule, Instructions};
@@ -34,27 +33,22 @@ use zeroize::Zeroize;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use zeroize::Zeroizing;
 
-/// The round keys of a key that a context keeps: those of the AES
-/// instructions, 176 octets, on a processor that has them. A context
-/// keeps none elsewhere: the round keys of the `aes` crate are four times
-/// as large, and it expands the key for each message.
-///
-/// A context has the two fields of this type beside its own, so that they
-/// take no more room than their octets.
+// The round keys for the AES instructions, 176 octets.
+//
+// A context keeps none for the `aes` crate, whose round keys are four times as
+// large: it expands the key for each message.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub(crate) type Schedule = Zeroizing<AesSchedule>;
-/// The instructions, when the round keys of a context are those of its
-/// key.
+// `Some` if the round keys of a context are those of its key.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub(crate) type Expanded = Option<Instructions>;
 
-/// On a target without the vector code, a context keeps no round keys.
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(crate) type Schedule = ();
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(crate) type Expanded = ();
 
-/// No round keys: those of a context whose algorithm is not AES.
+// For a context whose algorithm is not AES.
 pub(crate) fn no_round_keys() -> (Expanded, Schedule) {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     return (None, Zeroizing::new([0; 11]));
@@ -62,7 +56,6 @@ pub(crate) fn no_round_keys() -> (Expanded, Schedule) {
     ((), ())
 }
 
-/// The round keys of `key`, on a processor with the AES instructions.
 pub(crate) fn expand(key: &[u8; 16]) -> (Expanded, Schedule) {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     if let Some(instructions) = Instructions::detect() {
@@ -73,8 +66,6 @@ pub(crate) fn expand(key: &[u8; 16]) -> (Expanded, Schedule) {
     no_round_keys()
 }
 
-/// The round keys that a context keeps, as the functions of AES take
-/// them.
 #[derive(Clone, Copy)]
 pub(crate) struct RoundKeys<'a> {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -83,7 +74,6 @@ pub(crate) struct RoundKeys<'a> {
 }
 
 impl<'a> RoundKeys<'a> {
-    /// Those of the two fields of a context.
     pub(crate) fn of(expanded: &'a Expanded, schedule: &'a Schedule) -> Self {
         #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
         let ((), ()) = (expanded, schedule);
@@ -94,15 +84,13 @@ impl<'a> RoundKeys<'a> {
         }
     }
 
-    /// The round keys on the AES instructions, when they were expanded.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     pub(crate) fn schedule(self) -> Option<(Instructions, &'a AesSchedule)> {
         self.schedule
     }
 }
 
-/// AES-128 of the `aes` crate with a key, for a processor without the AES
-/// instructions: it expands the key, and wipes its round keys.
+// AES-128 of the `aes` crate. It wipes its round keys.
 pub(crate) struct Aes128(Aes128Enc);
 
 impl Aes128 {
@@ -110,13 +98,11 @@ impl Aes128 {
         Self(Aes128Enc::new(key.into()))
     }
 
-    /// Encrypt a block where it is. A chain of blocks keeps one array for
-    /// them all and wipes it once.
+    // In place, so that a chain of blocks wipes one array once.
     pub(crate) fn encrypt_in_place(&self, block: &mut [u8; 16]) {
         self.0.encrypt_block(block.into());
     }
 
-    /// Encrypt a block.
     pub(crate) fn encrypt(&self, block: u128) -> u128 {
         let mut octets = block.to_le_bytes();
         self.0.encrypt_block((&mut octets).into());
@@ -125,31 +111,24 @@ impl Aes128 {
         encrypted
     }
 
-    /// Counter mode, as 128-EEA2 has it: the counter blocks begin with the
-    /// eight octets of `prefix` and end with their number, from zero.
+    // The counter blocks are the eight octets of `prefix`, then their number
+    // from zero.
     pub(crate) fn ctr(&self, prefix: [u8; 8], data: &mut [u8]) {
         self.0.encrypt_with_backend(Counter { prefix, data });
     }
 
-    /// Encrypt each block where it is: as many side by side as the code
-    /// without instructions works on at once, and one after the other on
-    /// the AES instructions, as the counter mode does.
-    ///
-    /// It has a frame of its own. Where the `aes` crate runs without the
-    /// AES instructions, that frame holds its round keys in the form of its
-    /// code, some 1500 octets; MILENAGE calls this function and the AES
-    /// instructions from one function, whose frame would hold those octets
-    /// on the AES instructions as well, deeper than what is cleared after
-    /// MILENAGE there.
+    // Encrypts each block in place.
+    //
+    // Not inlined: without the AES instructions, the frame has some 1500 octets
+    // of round keys. In the frame of MILENAGE, they would be deeper than what
+    // is cleared after it.
     #[inline(never)]
     pub(crate) fn encrypt_blocks(&self, blocks: &mut [[u8; 16]]) {
         self.0.encrypt_with_backend(Blocks(blocks));
     }
 }
 
-/// Blocks of one key, for the code that the `aes` crate has chosen for the
-/// processor: [`Counter`] says why its code for more than [`BITSLICED`]
-/// blocks is not called.
+// Blocks of one key, for the code that the `aes` crate has chosen.
 struct Blocks<'a>(&'a mut [[u8; 16]]);
 
 impl BlockSizeUser for Blocks<'_> {
@@ -182,34 +161,25 @@ impl BlockCipherEncClosure for Blocks<'_> {
     }
 }
 
-/// The most blocks that the code of the `aes` crate without instructions
-/// works on at once: 2 with words of 32 bits, 4 with words of 64.
+// The most blocks that the `aes` crate works on at once without instructions: 2
+// with words of 32 bits, 4 with words of 64.
 const BITSLICED: usize = 4;
 
-/// The counter blocks that are made, then encrypted one after the other
-/// on the AES instructions, before the octets of the message are written.
+// The counter blocks made before they are encrypted, on the AES instructions.
 const GROUP: usize = 8;
 
-/// Counter mode over `data`, for the code that the `aes` crate has chosen
-/// for the processor.
-///
-/// That code encrypts some number of blocks side by side. Its code without
-/// instructions has them in the bits of its words and costs the same for
-/// one block as for [`BITSLICED`]: it is given the counter blocks so many
-/// at a time. Its codes on the AES instructions take 8 blocks, 30 on VAES
-/// and 64 on AVX-512F, with a frame for as many whatever the number of
-/// blocks of a message, and the last one writes registers that this crate
-/// does not clear. They are not called: on these instructions the counter
-/// blocks are encrypted one after the other, which the processor overlaps,
-/// with the same frame and one register on each of them. What an
-/// operation uses of the stack then does not follow the processor that it
-/// runs on.
+// Counter mode over `data`, for the code that the `aes` crate has chosen.
+//
+// Its bitsliced code costs the same for one block as for [`BITSLICED`], and
+// gets so many at a time. Its codes for 8, 30 or 64 blocks on instructions are
+// not called: their frames are large, and the last one writes registers that
+// this crate does not clear. The blocks go one after the other there, which the
+// processor overlaps.
 struct Counter<'a> {
     prefix: [u8; 8],
     data: &'a mut [u8],
 }
 
-/// The counter block of a number.
 fn counter_block(prefix: &[u8; 8], number: u64) -> aes::Block {
     let mut block = aes::Block::default();
     block[..8].copy_from_slice(prefix);
@@ -217,13 +187,11 @@ fn counter_block(prefix: &[u8; 8], number: u64) -> aes::Block {
     block
 }
 
-/// Add a block of keystream to the octets of a message, 16 or fewer for
-/// its last ones.
 #[inline(always)]
 fn add_keystream(octets: &mut [u8], keystream: &aes::Block) {
     if let Ok(whole) = <&mut [u8; 16]>::try_from(&mut *octets) {
-        // As one number: an octet at a time is most of the time of a block
-        // on the AES instructions
+        // As one number: an octet at a time is most of the time of a block on
+        // the AES instructions.
         let keystream = u128::from_ne_bytes((*keystream).into());
         *whole = (u128::from_ne_bytes(*whole) ^ keystream).to_ne_bytes();
     } else {
@@ -244,8 +212,7 @@ impl BlockCipherEncClosure for Counter<'_> {
         let side_by_side = B::ParBlocksSize::USIZE;
         let mut number = 0u64;
         if side_by_side <= BITSLICED {
-            // The blocks of a group in one call, the last group whole as
-            // well: a call costs the same for fewer blocks
+            // The last group is whole too: fewer blocks cost the same.
             let mut blocks = ParBlocks::<B>::default();
             while !data.is_empty() {
                 let (group, rest) = data.split_at_mut(data.len().min(16 * side_by_side));
@@ -263,10 +230,9 @@ impl BlockCipherEncClosure for Counter<'_> {
                 block.as_mut_slice().zeroize();
             }
         } else {
-            // The counter blocks of a group first, then their encryption
-            // one after the other, which the processor overlaps: it does
-            // not when the octets of the message are written between two
-            // of them
+            // The counter blocks first, then their encryption, which the
+            // processor overlaps. It does not when the message is written
+            // between two of them.
             let mut blocks = [aes::Block::default(); GROUP];
             for group in data.chunks_mut(16 * GROUP) {
                 let blocks = &mut blocks[..group.len().div_ceil(16)];

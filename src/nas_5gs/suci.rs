@@ -1,20 +1,13 @@
-//! The SUCI, the concealed form of a SUPI (TS 33.501 §6.12.2 and Annex C,
-//! TS 23.003 §2.2B).
+//! Conceals a SUPI as a SUCI, and reads it back (TS 33.501 Annex C).
 //!
-//! A SUCI is the [`Suci`] of oxirush-utils, that of an IMSI or one in the
-//! form of a NAI, with its parts, its octets and its text. This module
-//! conceals a SUPI as one and reads the SUPI back:
+//! - A UE calls [`conceal_imsi`] or [`conceal_nai`] with the public key of its
+//!   home network.
+//! - The home network (the SIDF) reads the SUCI with
+//!   [`Suci::from_nas_octets_tolerant`], then calls [`deconceal`] with its
+//!   private key.
 //!
-//! - A UE makes one with [`conceal_imsi`] or [`conceal_nai`]: the null
-//!   scheme, which conceals nothing, or ECIES with a
-//!   [`HomeNetworkPublicKey`] of Profile A (X25519) or Profile B
-//!   (secp256r1).
-//! - A SIDF reads the SUCI of a mobile identity with
-//!   [`Suci::from_nas_octets_tolerant`], takes the [`HomeNetworkPrivateKey`]
-//!   that its scheme and its key identifier name, and has the [`Supi`] from
-//!   [`deconceal`], or a [`SuciError`] that says which step failed.
-//!
-//! This module is the `suci` feature.
+//! Profile A (X25519), Profile B (secp256r1) and the null scheme are supported.
+//! The null scheme conceals nothing.
 
 mod ecies;
 
@@ -29,40 +22,35 @@ use oxirush_utils::identity::{
     tbcd,
 };
 
-/// How a UE conceals its SUPI.
+/// How to conceal a SUPI.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub enum Protection<'a> {
-    /// With the null scheme: not at all.
+    /// The null scheme: the SUPI stays readable.
     Null,
-    /// With ECIES, by the profile of the key.
+    /// ECIES, with the profile of the key. Two SUCIs of one SUPI are different.
     Ecies {
-        /// The home network public key identifier that the home network
-        /// gave the key, 1 to 254.
+        /// The identifier that the home network gave to the key, 1 to 254.
         key_id: u8,
-        /// The home network public key.
+        /// The public key of the home network.
         key: &'a HomeNetworkPublicKey,
     },
-    /// With ECIES, by the profile of the key, and with the ephemeral key
-    /// that the caller gives in place of a fresh one: the SUCI that the
-    /// caller knows in advance, for a test. A UE draws a fresh key for each
-    /// SUCI. An ephemeral key of another profile than the home network
-    /// public key is [`SuciError::WrongKeyType`].
+    /// ECIES with an ephemeral key that you choose, for a test with a known
+    /// result.
+    ///
+    /// A UE must not use this: it needs a new random key for each SUCI.
     EciesWithEphemeral {
-        /// The home network public key identifier that the home network
-        /// gave the key, 1 to 254.
+        /// The identifier that the home network gave to the key, 1 to 254.
         key_id: u8,
-        /// The home network public key.
+        /// The public key of the home network.
         key: &'a HomeNetworkPublicKey,
-        /// The ephemeral private key of this concealment.
+        /// The ephemeral private key, of the same profile as `key`.
         ephemeral: &'a EphemeralPrivateKey,
     },
 }
 
 impl<'a> Protection<'a> {
-    /// The key identifier, the home network public key and the ephemeral
-    /// key, if one is given, of a protection by ECIES; `None` for the null
-    /// scheme.
+    // `None` for the null scheme.
     fn ecies(
         self,
     ) -> Option<(
@@ -84,98 +72,81 @@ impl<'a> Protection<'a> {
 
 /// Why a SUCI was not read, concealed or de-concealed.
 ///
-/// # What a SIDF tells its peers
+/// # What to tell the peer
 ///
-/// The variant is for the log of the network function that de-conceals.
-/// The network function that asked gets one of three causes
-/// (TS 29.503 §6.3.7.3):
+/// Log the variant, but do not send it to the UE.
+/// [`MalformedPoint`](Self::MalformedPoint), [`MacMismatch`](Self::MacMismatch)
+/// and [`Plaintext`](Self::Plaintext) tell an attacker how far a forged SUCI
+/// went.
 ///
-/// - `UNSUPPORTED_PROTECTION_SCHEME` for [`UnknownScheme`](Self::UnknownScheme)
-///   and [`ProprietaryScheme`](Self::ProprietaryScheme);
-/// - `INVALID_HN_PUBLIC_KEY_IDENTIFIER` for
-///   [`KeyIdentifier`](Self::KeyIdentifier), [`MissingKey`](Self::MissingKey)
-///   and [`WrongKeyType`](Self::WrongKeyType);
-/// - `INVALID_SCHEME_OUTPUT` for every other one.
+/// A UDM answers another network function with one of three causes (TS 29.503
+/// §6.3.7.3):
 ///
-/// [`MalformedPoint`](Self::MalformedPoint),
-/// [`MacMismatch`](Self::MacMismatch) and [`Plaintext`](Self::Plaintext)
-/// must not be told apart outside the SIDF, to the UE least of all: they
-/// say how far a forged SUCI went, which is what its sender wants to
-/// learn. The UE is told that its registration is rejected, and no more.
+/// | Cause | Variants |
+/// |-------|----------|
+/// | `UNSUPPORTED_PROTECTION_SCHEME` | [`UnknownScheme`](Self::UnknownScheme), [`ProprietaryScheme`](Self::ProprietaryScheme) |
+/// | `INVALID_HN_PUBLIC_KEY_IDENTIFIER` | [`KeyIdentifier`](Self::KeyIdentifier), [`MissingKey`](Self::MissingKey), [`WrongKeyType`](Self::WrongKeyType) |
+/// | `INVALID_SCHEME_OUTPUT` | The others |
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SuciError {
-    /// Fewer octets than the SUCI has to have: of the mobile identity, or
-    /// of a scheme output of ECIES, which is an ephemeral public key, at
-    /// least one octet of ciphertext and a MAC tag.
+    /// The SUCI or its scheme output is too short.
     Truncated,
-    /// A mobile identity whose type of identity is not SUCI.
+    /// The mobile identity is not a SUCI.
     NotASuci,
-    /// A home network identifier that is not an MCC and an MNC of decimal
-    /// digits.
+    /// The MCC or the MNC is not made of decimal digits.
     HomeNetwork,
-    /// A routing indicator that is not 1 to 4 decimal digits, or that is
-    /// not 0 with a GCI or a GLI.
+    /// The routing indicator is not 1 to 4 decimal digits.
+    ///
+    /// A GCI or a GLI allows only `0`.
     RoutingIndicator,
-    /// A protection scheme identifier that names no scheme: 3 to 11,
-    /// which are reserved, or a number above 15.
+    /// The protection scheme identifier is reserved (3 to 11) or above 15.
     UnknownScheme(u8),
-    /// A home network public key identifier that the scheme cannot have:
-    /// another than 0 with the null scheme, and 0 or 255 with any other.
+    /// The key identifier does not fit the scheme.
+    ///
+    /// It is 0 with the null scheme, and 1 to 254 with another scheme.
     KeyIdentifier(u8),
-    /// A scheme output of the null scheme that is not an identity of the
-    /// SUPI type: an MSIN of decimal digits, a username, a GCI or a GLI.
+    /// The scheme output of the null scheme is not an identity of the SUPI
+    /// type.
     SchemeOutput,
-    /// A SUPI type that is not defined: 4 to 7 in the NAI format.
+    /// The SUPI type is not defined: 4 to 7 in the NAI format.
     SupiType(u8),
-    /// A SUCI in the NAI format whose SUPI type is not the one that the
-    /// SUPI format of its mobile identity says.
+    /// The SUPI type of the NAI is not the SUPI format of the mobile identity.
     SupiTypeMismatch,
-    /// A GCI or a GLI with another scheme than the null scheme, the only
-    /// one that they have.
+    /// A GCI or a GLI has another scheme than the null scheme.
     NullSchemeRequired,
-    /// A SUCI in the NAI format, or the NAI of a SUPI, that is not one:
-    /// the field at fault, and why (TS 23.003 §28.7.3, RFC 7542 §2.2).
+    /// A field of the NAI is wrong.
     Nai(identity::Error),
-    /// An IMSI of a SUCI that came in the NAI format: its realm writes the
-    /// MNC with three digits, of which an MNC of two has one in front, so
-    /// the IMSI is not known from it. Its home network, which knows its
-    /// own MNC, reads the SUCI in the form of the mobile identity.
+    /// The IMSI is not known, because the length of the MNC is not.
+    ///
+    /// The NAI format writes every MNC with three digits. Read the SUCI from
+    /// the mobile identity instead.
     MncLengthUnknown,
-    /// A SUCI of Profile A or of Profile B, and no private key.
+    /// The SUCI needs a private key, and none was given.
     MissingKey,
-    /// A private key of another profile than the SUCI.
+    /// The private key is of another profile than the SUCI.
     WrongKeyType {
-        /// The protection scheme of the SUCI.
+        /// The scheme of the SUCI.
         suci: ProtectionScheme,
         /// The profile of the key.
         key: ProtectionScheme,
     },
-    /// A SUCI of a scheme of the home operator, with its identifier: the
-    /// crate does not know how it is de-concealed.
+    /// The scheme is one that the operator defined. The value is its
+    /// identifier.
     ProprietaryScheme(u8),
-    /// An ephemeral public key that the profile does not accept: octets
-    /// that are not a compressed point of secp256r1, or a point of small
-    /// order of Curve25519.
+    /// The ephemeral public key is not a valid point.
     MalformedPoint,
-    /// A MAC tag that is not the one of the ciphertext: the SUCI was not
-    /// concealed for this key, or was changed.
+    /// The MAC tag is wrong: the SUCI is for another key, or it was changed.
     MacMismatch,
-    /// A plaintext, under a MAC tag that is right, that is not an
-    /// identity of the SUPI type.
+    /// The MAC tag is right, but the plaintext is not an identity of the SUPI
+    /// type.
     Plaintext,
-    /// A home network key that is not one of its profile: octets that are
-    /// not a point of secp256r1 in its compressed or uncompressed form, a
-    /// private key that is zero or not below the order of that curve, or
-    /// a public key of small order of Curve25519.
+    /// The home network key is not valid for its profile.
     InvalidKey,
-    /// An identity that cannot be concealed: an MSIN that is not decimal
-    /// digits or is too long for its IMSI, an anonymous network specific
-    /// identifier under a scheme that conceals, or a SUPI of another type
-    /// than the function takes.
+    /// The identity cannot be concealed. See [`conceal_imsi`] and
+    /// [`conceal_nai`].
     Identity,
-    /// The random number generator of the system failed, and no ephemeral
-    /// key was drawn.
+    /// The random number generator of the system failed.
     RandomSource,
 }
 
@@ -228,9 +199,7 @@ impl fmt::Display for SuciError {
 
 impl core::error::Error for SuciError {}
 
-/// What a part of a SUCI that oxirush-utils refuses is here: the variant
-/// of the member at fault, and [`SuciError::Nai`] for a field of the NAI
-/// format.
+// A field of the NAI format is [`SuciError::Nai`].
 impl From<identity::Error> for SuciError {
     fn from(error: identity::Error) -> Self {
         let given = match error.fault {
@@ -242,8 +211,7 @@ impl From<identity::Error> for SuciError {
             ("suci" | "supi-format", _) => Self::NotASuci,
             ("plmn" | "mcc" | "mnc", _) => Self::HomeNetwork,
             ("routing-indicator", _) => Self::RoutingIndicator,
-            // The schemes that are reserved, and one that a GCI or a GLI
-            // cannot have
+            // Reserved schemes, and a scheme that a GCI or a GLI cannot have.
             ("protection-scheme", _) => match given {
                 Some(scheme @ 0..=2 | scheme @ 12..=15) if scheme != 0 => Self::NullSchemeRequired,
                 Some(scheme) => Self::UnknownScheme(scheme),
@@ -260,7 +228,6 @@ impl From<identity::Error> for SuciError {
     }
 }
 
-/// Octets of the ephemeral public key of a profile of ECIES.
 fn public_key_len(scheme: ProtectionScheme) -> Option<usize> {
     match scheme {
         ProtectionScheme::PROFILE_A => Some(PROFILE_A_PUBLIC_KEY_LEN),
@@ -269,15 +236,24 @@ fn public_key_len(scheme: ProtectionScheme) -> Option<usize> {
     }
 }
 
-/// Conceal an IMSI: the PLMN of its home network, then its MSIN.
+/// Conceals an IMSI: the PLMN of its home network, and its MSIN.
 ///
-/// The routing indicator is the default one, `0`, when the USIM has none
-/// (TS 23.003 §2.2B). With [`Protection::Ecies`], a fresh ephemeral key is
-/// drawn from the random number generator of the system, so two SUCIs of
-/// one IMSI are not alike.
+/// If the USIM has no routing indicator, use `RoutingIndicator::default()`.
 ///
-/// An `msin` that is not decimal digits, or that makes an IMSI of more
-/// than 15, is [`SuciError::Identity`].
+/// # Errors
+///
+/// - [`Identity`](SuciError::Identity): `msin` is not made of decimal digits,
+///   or the IMSI is longer than 15 digits.
+/// - [`KeyIdentifier`](SuciError::KeyIdentifier): the key identifier is 0 or
+///   255.
+/// - [`WrongKeyType`](SuciError::WrongKeyType): the ephemeral key is of another
+///   profile.
+/// - [`InvalidKey`](SuciError::InvalidKey): the public key is a weak point of
+///   Curve25519.
+/// - [`RandomSource`](SuciError::RandomSource): the system gave no random
+///   number.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::{Plmn, ProtectionScheme, RoutingIndicator, Suci};
@@ -324,7 +300,7 @@ pub fn conceal_imsi(
         match protection.ecies() {
             None => Ok(Suci::Imsi(clear)),
             Some((key_id, key, ephemeral)) => {
-                // The MSIN in BCD is the plaintext (TS 33.501 Annex C.3.1)
+                // TS 33.501 Annex C.3.1: the plaintext is the MSIN in BCD.
                 let bcd = tbcd::encode(msin).map_err(|_| SuciError::Identity)?;
                 let output = protect(key_id, key, ephemeral, &bcd)?;
                 let routing = routing_indicator;
@@ -335,14 +311,23 @@ pub fn conceal_imsi(
     })
 }
 
-/// Conceal a SUPI that has the form of a NAI: a network specific
-/// identifier, a GCI or a GLI.
+/// Conceals a SUPI that is a NAI: a network specific identifier, a GCI or a
+/// GLI.
 ///
-/// The username is what is concealed, and the realm stays in clear. A GCI
-/// and a GLI have the null scheme and the routing indicator `0` (TS 23.003
-/// §28.15.5 and §28.16.5). An IMSI is [`SuciError::Identity`]:
-/// [`conceal_imsi`] takes it with its PLMN, and so is the anonymous
-/// identifier, which has no username, under a scheme that conceals.
+/// Only the username is concealed. The realm stays readable. A GCI or a GLI
+/// needs the null scheme and the routing indicator `0`.
+///
+/// # Errors
+///
+/// Those of [`conceal_imsi`], and:
+///
+/// - [`Identity`](SuciError::Identity): `supi` is an IMSI, or it has no
+///   username and the scheme is not the null scheme.
+/// - [`NullSchemeRequired`](SuciError::NullSchemeRequired): `supi` is a GCI or
+///   a GLI, and the scheme is another one.
+/// - [`RoutingIndicator`](SuciError::RoutingIndicator): `supi` is a GCI or a
+///   GLI, and the routing indicator is not `0`.
+/// - [`Nai`](SuciError::Nai): the username or the realm is not valid.
 pub fn conceal_nai(
     supi: &Supi,
     routing_indicator: RoutingIndicator,
@@ -357,8 +342,7 @@ pub fn conceal_nai(
             .identity()
             .rsplit_once('@')
             .ok_or(SuciError::Identity)?;
-        // What the SUPI is, as the SUCI of the null scheme has it: a realm
-        // and a username of its type
+        // The null scheme checks the realm and the username.
         let refused = |error: identity::Error| match error.member {
             "routing-indicator" => SuciError::RoutingIndicator,
             _ => SuciError::Nai(error),
@@ -367,7 +351,7 @@ pub fn conceal_nai(
         match protection.ecies() {
             None => Ok(Suci::Nai(clear)),
             Some(_) if kind != SupiType::NetworkSpecific => Err(SuciError::NullSchemeRequired),
-            // A scheme output without ciphertext is none
+            // ECIES needs at least one octet of plaintext.
             Some(_) if username.is_empty() => Err(SuciError::Identity),
             Some((key_id, key, ephemeral)) => {
                 let output = protect(key_id, key, ephemeral, username.as_bytes())?;
@@ -379,25 +363,23 @@ pub fn conceal_nai(
     })
 }
 
-/// The scheme output of a plaintext under a key and its identifier.
 fn protect(
     key_id: u8,
     key: &HomeNetworkPublicKey,
     ephemeral: Option<&EphemeralPrivateKey>,
     plaintext: &[u8],
 ) -> Result<Vec<u8>, SuciError> {
-    // Before a key is drawn for an identifier that no SUCI has
+    // Checked before a key is drawn.
     if matches!(key_id, 0 | 255) {
         return Err(SuciError::KeyIdentifier(key_id));
     }
     ecies::conceal(key, ephemeral, plaintext)
 }
 
-/// The SUPI of what the protection scheme of `suci` concealed.
 fn deconcealed(suci: &Suci, plaintext: &[u8]) -> Option<Supi> {
     match suci {
         Suci::Imsi(suci) => {
-            // The MSIN in BCD, decimal digits alone
+            // Decimal digits only.
             let msin = tbcd::decode(plaintext).ok()?;
             let routing = suci.routing_indicator();
             ImsiSuci::null(suci.plmn(), routing, &msin).ok()?;
@@ -412,25 +394,33 @@ fn deconcealed(suci: &Suci, plaintext: &[u8]) -> Option<Supi> {
     }
 }
 
-/// De-conceal a SUCI: the SUPI of the subscriber.
+/// Reads the SUPI from a SUCI.
 ///
-/// `key` is the private key that the protection scheme and the home
-/// network public key identifier of the SUCI name. The null scheme needs
-/// none, and ignores one.
+/// `key` is the private key for the scheme and the key identifier of the SUCI.
+/// The null scheme ignores it.
 ///
-/// The checks follow TS 33.501 Annex C.3.3 in this order, and the error
-/// says which one failed: the key ([`SuciError::MissingKey`],
-/// [`SuciError::WrongKeyType`]), the length of the scheme output
-/// ([`SuciError::Truncated`]), the ephemeral public key
-/// ([`SuciError::MalformedPoint`]), the MAC tag ([`SuciError::MacMismatch`]),
-/// which is compared in a time that does not depend on where it differs,
-/// and then the plaintext, which is decrypted only under a tag that is
-/// right ([`SuciError::Plaintext`]). See [`SuciError`] for what a peer may
-/// be told of them.
+/// Pass [`Supi::identity`] of the result to
+/// [`derive_kamf`](crate::nas_5gs::derive_kamf).
 ///
-/// An IMSI that came in the form of a NAI is [`SuciError::MncLengthUnknown`].
-/// The SUPI is what [`derive_kamf`](crate::nas_5gs::derive_kamf) takes, by
-/// its [`identity`](Supi::identity).
+/// # Errors
+///
+/// - [`MissingKey`](SuciError::MissingKey): `key` is `None` and the scheme
+///   needs one.
+/// - [`WrongKeyType`](SuciError::WrongKeyType): `key` is of another profile.
+/// - [`Truncated`](SuciError::Truncated): the scheme output is too short.
+/// - [`MalformedPoint`](SuciError::MalformedPoint): the ephemeral public key is
+///   not valid.
+/// - [`MacMismatch`](SuciError::MacMismatch): the MAC tag is wrong.
+/// - [`Plaintext`](SuciError::Plaintext): the MAC tag is right, but the
+///   plaintext is not an identity.
+/// - [`ProprietaryScheme`](SuciError::ProprietaryScheme): the operator defined
+///   the scheme.
+/// - [`MncLengthUnknown`](SuciError::MncLengthUnknown): the SUCI is an IMSI in
+///   the NAI format.
+/// - [`SchemeOutput`](SuciError::SchemeOutput): the null scheme has no valid
+///   identity.
+///
+/// See [`SuciError`] for what to tell the peer.
 pub fn deconceal(suci: &Suci, key: Option<&HomeNetworkPrivateKey>) -> Result<Supi, SuciError> {
     wipe::suci(|| {
         let scheme = suci.protection_scheme();
@@ -465,7 +455,6 @@ pub fn deconceal(suci: &Suci, key: Option<&HomeNetworkPrivateKey>) -> Result<Sup
     })
 }
 
-/// The SUPI of a type that is a NAI.
 fn supi_of_nai(kind: SupiType, nai: &str) -> Option<Supi> {
     match kind {
         SupiType::NetworkSpecific => Supi::network_specific(nai).ok(),
@@ -669,9 +658,8 @@ mod tests {
         assert_ne!(conceal(), conceal());
     }
 
-    /// The scheme outputs of TS 33.501 Annex C.4.3.1 and C.4.4.1, of the
-    /// IMSI 274012001002086, and one that another implementation made for
-    /// the MSIN 0123456789 of 001 01 with the key of Profile B.
+    /// From TS 33.501 Annex C.4.3.1 and C.4.4.1, and one from another
+    /// implementation.
     #[test]
     fn known_scheme_outputs_are_de_concealed() {
         let profile_a = hex::decode(
@@ -929,9 +917,7 @@ mod tests {
         assert_eq!(read(&long), SuciError::SchemeOutput);
     }
 
-    /// TS 24.501 §9.11.3.4: bits 8 and 4 of the first octet and bits 8 to
-    /// 5 of the octet of the protection scheme are spare, and the SUPI
-    /// formats 4 to 7 are read as IMSI by a receiver.
+    /// TS 24.501 §9.11.3.4.
     #[test]
     fn a_receiver_ignores_the_spare_bits_and_reads_a_spare_format_as_imsi() {
         let canonical = [0x01, 0x02, 0xf8, 0x39, 0xf0, 0xff, 0x00, 0x00, 0x00];
@@ -949,10 +935,7 @@ mod tests {
         }
     }
 
-    /// TS 24.501 Table 9.11.3.4.1, NOTE 2: the routing indicator 567 has
-    /// 5 in bits 1 to 4 of its first octet, 6 in bits 5 to 8, 7 in bits 1
-    /// to 4 of its second, and "1111" in bits 5 to 8. Each digit counts
-    /// (TS 23.003 §2.2B).
+    /// TS 24.501 Table 9.11.3.4.1, NOTE 2.
     #[test]
     fn a_routing_indicator_keeps_each_of_its_digits() {
         for (digits, octets) in [

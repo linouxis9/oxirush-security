@@ -15,18 +15,11 @@
    limitations under the License.
 */
 
-//! The inputs of the algorithms and of the key derivations, as types that
-//! hold only the values the specifications allow. The algorithm is the
-//! `Algorithm` of oxirush-utils.
-//!
-//! A value from a peer or from a configuration enters through `TryFrom` or
-//! `new`, which return a [`SecurityError`] for one that is out of range.
-//! The functions that take these types then have nothing left to refuse.
+//! The inputs of the algorithms and of the key derivations.
 
 use crate::common::error::SecurityError;
 
-/// The DIRECTION input of the algorithms: 0 for uplink and 1 for downlink
-/// (TS 33.501 §6.4.3.1, TS 33.401 Annex B).
+/// The direction of a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Direction {
@@ -58,23 +51,25 @@ impl From<Direction> for u8 {
     }
 }
 
-/// The five-bit BEARER input of the algorithms (TS 33.401 Annex B).
+/// The five-bit BEARER of the algorithms.
 ///
-/// 5GS NAS sets it to the NAS connection identifier, for which
-/// [`NasConnection`](crate::nas_5gs::NasConnection) converts into this
-/// type, and EPS NAS to zero. The functions of `nas_5gs` and `nas_eps` do
-/// that; this type is for the algorithms themselves, which the test data of
-/// 3GPP and the protocols of the access stratum give any five-bit value.
+/// You need it only to call the algorithms directly. In 5GS NAS it is the
+/// [`NasConnection`](crate::nas_5gs::NasConnection), which converts into this
+/// type. In EPS NAS it is zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Bearer(pub(crate) u8);
 
 impl Bearer {
-    /// BEARER 0, which EPS NAS uses.
+    /// BEARER 0, for EPS NAS.
     pub const ZERO: Self = Self(0);
     /// The largest BEARER, 31.
     pub const MAX: Self = Self(0x1f);
 
-    /// A BEARER, or [`SecurityError::OutOfRange`] above 31.
+    /// Creates a BEARER.
+    ///
+    /// # Errors
+    ///
+    /// [`OutOfRange`](SecurityError::OutOfRange) above 31.
     pub const fn new(value: u8) -> Result<Self, SecurityError> {
         if value <= Self::MAX.0 {
             Ok(Self(value))
@@ -87,7 +82,7 @@ impl Bearer {
         }
     }
 
-    /// The value, 0 to 31.
+    /// Returns the value, 0 to 31.
     pub const fn get(self) -> u8 {
         self.0
     }
@@ -107,24 +102,24 @@ impl From<Bearer> for u8 {
     }
 }
 
-/// A NAS COUNT of 5GS or EPS: 24 bits, the 16-bit NAS overflow counter
-/// followed by the 8-bit NAS sequence number (TS 24.501 §4.4.3.1,
-/// TS 24.301 §4.4.3.1).
+/// The number of a NAS message in one direction, 24 bits.
 ///
-/// The crate keeps no NAS COUNT: a security context of the caller has one
-/// for each direction, and this type gives what the two sides do with it.
-/// The sender takes [`next`](Self::next) after each message, and a
-/// receiver has the COUNT of a message from the sequence number that the
-/// message carries with [`estimate`](Self::estimate). A COUNT protects one
-/// message: neither gives the same one twice, and both refuse to wrap
-/// around. A security context whose integrity algorithm is the null one
-/// is the exception, and has [`wrapping_next`](Self::wrapping_next) and
-/// [`wrapping_estimate`](Self::wrapping_estimate) (TS 24.501 §4.4.3.5,
-/// TS 24.301 §4.4.3.5). The algorithms take the COUNT padded with eight
-/// zero bits to 32, as those clauses require.
+/// It is the 16-bit NAS overflow counter, then the 8-bit NAS sequence number. A
+/// message carries the sequence number only.
 ///
-/// A context keeps an `Option<NasCount>` for each direction, `None` once
-/// the COUNTs are exhausted: `count.next().ok()`.
+/// The crate keeps no NAS COUNT. Keep one for each direction of a security
+/// context:
+///
+/// - A sender uses its COUNT for a message, then keeps [`next`](Self::next).
+/// - A receiver calls [`estimate`](Self::estimate) on the lowest COUNT that it
+///   accepts. When the MAC is right, it keeps [`next`](Self::next) of the
+///   estimate.
+///
+/// Only a security context with null integrity wraps around. Use
+/// [`wrapping_next`](Self::wrapping_next) and
+/// [`wrapping_estimate`](Self::wrapping_estimate) for it.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::{NasCount, SecurityError};
@@ -153,7 +148,11 @@ impl NasCount {
     /// The largest NAS COUNT, 2^24 - 1.
     pub const MAX: Self = Self(0x00ff_ffff);
 
-    /// A NAS COUNT, or [`SecurityError::OutOfRange`] above 2^24 - 1.
+    /// Creates a NAS COUNT.
+    ///
+    /// # Errors
+    ///
+    /// [`OutOfRange`](SecurityError::OutOfRange) above 2^24 - 1.
     pub const fn new(value: u32) -> Result<Self, SecurityError> {
         if value <= Self::MAX.0 {
             Ok(Self(value))
@@ -166,37 +165,35 @@ impl NasCount {
         }
     }
 
-    /// The NAS COUNT of a NAS overflow counter and a NAS sequence number.
+    /// Creates a NAS COUNT from its overflow counter and its sequence number.
     pub const fn from_parts(overflow: u16, sequence_number: u8) -> Self {
         Self(((overflow as u32) << 8) | sequence_number as u32)
     }
 
-    /// The value, 0 to 2^24 - 1.
+    /// Returns the value, 0 to 2^24 - 1.
     pub const fn get(self) -> u32 {
         self.0
     }
 
-    /// The NAS overflow counter, the 16 most significant bits.
+    /// Returns the NAS overflow counter, the high 16 bits.
     pub const fn overflow(self) -> u16 {
         (self.0 >> 8) as u16
     }
 
-    /// The NAS sequence number, the 8 least significant bits: the octet
-    /// that a security protected NAS message carries.
+    /// Returns the NAS sequence number, the low 8 bits, which a message
+    /// carries.
     pub const fn sequence_number(self) -> u8 {
         self.0 as u8
     }
 
-    /// The NAS COUNT after this one: that of the next message of a
-    /// sender, and the lowest that a receiver accepts after the message
-    /// of this one.
+    /// Returns the next NAS COUNT.
     ///
-    /// After 2^24 - 1 there is none, and the result is
-    /// [`SecurityError::NasCountExhausted`]: a COUNT is not used twice
-    /// with the same keys, so the network activates fresh NAS keys before
-    /// one wraps around, and a node that has none left releases the NAS
-    /// signalling connection instead of sending (TS 24.501 §4.4.3.5,
-    /// TS 24.301 §4.4.3.5).
+    /// # Errors
+    ///
+    /// [`NasCountExhausted`](SecurityError::NasCountExhausted) after 2^24 - 1.
+    /// The network must activate new NAS keys before that. A node without a
+    /// COUNT releases the NAS connection instead of sending (TS 24.501
+    /// §4.4.3.5).
     pub const fn next(self) -> Result<Self, SecurityError> {
         if self.0 < Self::MAX.0 {
             Ok(Self(self.0 + 1))
@@ -205,49 +202,50 @@ impl NasCount {
         }
     }
 
-    /// The NAS COUNT after this one in a security context whose integrity
-    /// algorithm is the null one, 5G-IA0 or EIA0: zero after 2^24 - 1.
-    /// Such a context keeps no key that a COUNT could be used twice with,
-    /// and "the UE and the AMF shall allow NAS COUNT wrap around"
-    /// (TS 24.501 §4.4.3.5, and TS 24.301 §4.4.3.5 for EPS). With any
-    /// other algorithm, [`next`](Self::next).
+    /// Returns the next NAS COUNT, which is zero after 2^24 - 1.
+    ///
+    /// Use this only with null integrity. With any other algorithm, use
+    /// [`next`](Self::next): a COUNT must not protect two messages with the
+    /// same key.
     pub const fn wrapping_next(self) -> Self {
         Self((self.0 + 1) & Self::MAX.0)
     }
 
-    /// The NAS COUNT of a received message, from the NAS sequence number
-    /// that it carries (TS 24.501 §4.4.3.1, TS 24.301 §4.4.3.1).
+    /// Returns the NAS COUNT of a received message from its sequence number.
     ///
-    /// `self` is the lowest NAS COUNT that the receiver still accepts:
-    /// one more than the largest that it has verified, or zero in a new
-    /// security context. The estimate is the smallest NAS COUNT from
-    /// there on that ends with the sequence number, so a sequence number
-    /// below the expected one means that the overflow counter went up by
-    /// one. A message that is replayed gets a COUNT other than the one it
-    /// was protected with, and its MAC is then wrong.
+    /// `self` is the lowest COUNT that the receiver accepts: one more than the
+    /// largest that it verified, or zero in a new security context. The
+    /// estimate is the first COUNT from there on with this sequence number.
     ///
-    /// The caller verifies the MAC with the estimate and, only when it is
-    /// right, keeps [`next`](Self::next) of the estimate as the lowest
-    /// that it accepts. An estimate above 2^24 - 1 is
-    /// [`SecurityError::NasCountExhausted`].
+    /// A replayed message gets another COUNT than its own, so its MAC is wrong.
+    /// Change the lowest COUNT only after the MAC was right.
+    ///
+    /// # Errors
+    ///
+    /// [`NasCountExhausted`](SecurityError::NasCountExhausted) if the estimate
+    /// is above 2^24 - 1.
     pub const fn estimate(self, sequence_number: u8) -> Result<Self, SecurityError> {
         self.estimate_from_low_bits(sequence_number, 8)
     }
 
-    /// The NAS COUNT of which a message carries only the `bits` least
-    /// significant bits, estimated as [`estimate`](Self::estimate) does:
+    /// Returns the NAS COUNT of a message that carries only its `bits` low
+    /// bits.
     ///
-    /// - 5 for the short sequence number of an EPS SERVICE REQUEST, of
-    ///   which "the receiver shall estimate the remaining 3 most
-    ///   significant bits" (TS 24.301 §4.4.3.1 and §9.9.3.19);
-    /// - 4 for the downlink NAS COUNT of a handover from E-UTRAN to UTRAN
-    ///   or GERAN (TS 24.301 §9.9.2.6, TS 33.401 §9.2.1) and of SRVCC
-    ///   from 5GS (TS 33.501 Annex J);
-    /// - 8 for the downlink NAS COUNT of a handover from 5GS to EPS
-    ///   (TS 33.501 §8.3.2), which is [`estimate`](Self::estimate).
+    /// It works as [`estimate`](Self::estimate). `bits` depends on the message:
     ///
-    /// The bits of `low_bits` above `bits` are ignored. A `bits` that is
-    /// not 1 to 8 is [`SecurityError::OutOfRange`].
+    /// | `bits` | Message |
+    /// |--------|---------|
+    /// | 5 | An EPS SERVICE REQUEST |
+    /// | 4 | A handover from E-UTRAN to UTRAN or GERAN, or SRVCC from 5GS |
+    /// | 8 | A handover from 5GS to EPS |
+    ///
+    /// The other bits of `low_bits` are ignored.
+    ///
+    /// # Errors
+    ///
+    /// - [`OutOfRange`](SecurityError::OutOfRange): `bits` is not 1 to 8.
+    /// - [`NasCountExhausted`](SecurityError::NasCountExhausted): the estimate
+    ///   is above 2^24 - 1.
     pub const fn estimate_from_low_bits(
         self,
         low_bits: u8,
@@ -260,22 +258,25 @@ impl NasCount {
         }
     }
 
-    /// [`estimate`](Self::estimate) in a security context whose integrity
-    /// algorithm is the null one, where the NAS COUNT wraps around: after
-    /// 2^24 - 1 the estimate goes on from zero (TS 24.501 §4.4.3.5,
-    /// TS 24.301 §4.4.3.5).
+    /// Same as [`estimate`](Self::estimate), but wraps around to zero.
+    ///
+    /// Use this only with null integrity.
     pub const fn wrapping_estimate(self, sequence_number: u8) -> Self {
         match self.ahead(sequence_number, 8) {
             Ok(estimate) => Self(estimate & Self::MAX.0),
-            // Eight bits are within the range
+            // Eight bits are within the range.
             Err(_) => self,
         }
     }
 
-    /// [`estimate_from_low_bits`](Self::estimate_from_low_bits) in a
-    /// security context whose integrity algorithm is the null one, where
-    /// the NAS COUNT wraps around. A `bits` that is not 1 to 8 is
-    /// [`SecurityError::OutOfRange`].
+    /// Same as [`estimate_from_low_bits`](Self::estimate_from_low_bits), but
+    /// wraps around to zero.
+    ///
+    /// Use this only with null integrity.
+    ///
+    /// # Errors
+    ///
+    /// [`OutOfRange`](SecurityError::OutOfRange) if `bits` is not 1 to 8.
     pub const fn wrapping_estimate_from_low_bits(
         self,
         low_bits: u8,
@@ -287,8 +288,7 @@ impl NasCount {
         }
     }
 
-    /// The smallest number from this COUNT on whose `bits` low bits are
-    /// those of `low_bits`: at most 2^24 + 254.
+    // At most 2^24 + 254.
     const fn ahead(self, low_bits: u8, bits: u32) -> Result<u32, SecurityError> {
         if bits == 0 || bits > 8 {
             return Err(SecurityError::OutOfRange {
@@ -317,13 +317,12 @@ impl From<NasCount> for u32 {
     }
 }
 
-/// The COUNT from which KgNB or KeNB is derived (TS 33.501 Annex A.9,
-/// TS 33.401 Annex A.3).
+/// The COUNT that a KgNB or a KeNB is derived from.
 ///
-/// It is the uplink NAS COUNT of the message that started the derivation,
-/// or 2^32 - 1 at a handover, a value that no NAS message can have
-/// (TS 33.501 §6.9.2.3.3, §8.3.2 and §8.4.2). A [`NasCount`] converts into
-/// it, so the functions take either.
+/// It is the uplink NAS COUNT of a message, or 2^32 - 1 at a handover. A
+/// [`NasCount`] converts into it.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::{AccessKeyCount, NasCount, SecurityError};
@@ -336,15 +335,15 @@ impl From<NasCount> for u32 {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AccessKeyCount {
-    /// The uplink NAS COUNT of a NAS message.
+    /// The uplink NAS COUNT of the message that started the derivation.
     Nas(NasCount),
-    /// 2^32 - 1, at an N2 handover with a KAMF change and at a handover
-    /// between EPS and 5GS.
+    /// 2^32 - 1: an N2 handover with a new KAMF, or a handover between EPS and
+    /// 5GS.
     Handover,
 }
 
 impl AccessKeyCount {
-    /// The 32-bit value that the key derivation takes.
+    /// Returns the 32-bit value.
     pub const fn get(self) -> u32 {
         match self {
             Self::Nas(count) => count.get(),
@@ -377,8 +376,7 @@ impl From<AccessKeyCount> for u32 {
     }
 }
 
-/// The octets that a length in bits covers, or the error for a length that
-/// the buffer does not hold.
+// The octets that hold `bit_length` bits.
 pub(crate) fn octets_of(bit_length: u64, available: usize) -> Result<usize, SecurityError> {
     usize::try_from(bit_length.div_ceil(8))
         .ok()
@@ -454,11 +452,7 @@ mod tests {
         }
     }
 
-    /// TS 24.501 §4.4.3.1: "the sequence number part of the estimated NAS
-    /// COUNT value shall be equal to the sequence number in the received
-    /// NAS message", and "the receiver selects the estimated NAS overflow
-    /// counter so that the estimated NAS COUNT value is higher than the
-    /// stored NAS COUNT value".
+    /// TS 24.501 §4.4.3.1.
     #[test]
     fn a_receiver_estimates_the_nas_count_from_the_sequence_number() {
         let count = |value| NasCount::new(value).unwrap();

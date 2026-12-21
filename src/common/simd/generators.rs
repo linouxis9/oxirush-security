@@ -15,37 +15,24 @@
    limitations under the License.
 */
 
-//! SNOW 3G and ZUC written with the vector operations of an architecture.
+//! SNOW 3G and ZUC on the vector operations of an architecture.
 //!
-//! The macros expand in the module of each architecture, with the
-//! instruction sets that its functions are compiled for: `sboxes!` on
-//! vectors of any width, `generators!` for one message on vectors of 128
-//! bits, and `lanes!` for as many messages as a vector has 32-bit words.
-//! The functions are safe: they call the operations of that module, which
-//! are compiled for the same instructions, and nothing else of the
-//! processor.
+//! The macros expand in the module of each architecture: `sboxes!` for vectors
+//! of any width, `generators!` for one message, and `lanes!` for one message in
+//! each 32-bit word of a vector.
 //!
-//! What makes them faster than the scalar code, with the same property
-//! that no branch and no address depends on a secret:
+//! No branch and no address depends on a secret:
 //!
-//! - An S-box is read with shuffles, whose index is an operand. A table of
-//!   256 octets is sixteen rows: the low nibble picks an octet of every
-//!   row, and each bit of the high nibble chooses between two of them.
-//! - S1 of SNOW 3G and the S-box of AES inside S1 of ZUC are the AES
+//! - a shuffle reads an S-box: its index is an operand, not an address. The low
+//!   nibble picks an octet of each of the sixteen rows, and the high nibble a
+//!   row;
+//! - S1 of SNOW 3G, and the S-box of AES inside S1 of ZUC, are the AES
 //!   instruction.
-//! - SNOW 3G is clocked three times at once. Its FSM registers of the next
-//!   three clocks need S1 and S2 of words that the state already holds, or
-//!   that one of them gives, so one pass over the rows of SQ serves three
-//!   clocks; and the LFSR words of the next three clocks depend on stages
-//!   that exist.
-//! - For several messages, a generator of each is clocked in one 32-bit
-//!   word of every vector: the same instructions clock them all.
 
 macro_rules! sboxes {
     ($features:literal) => {
         use crate::common::simd::tables::*;
 
-        /// The low and the high nibble of each octet.
         #[inline]
         #[target_feature(enable = $features)]
         fn nibbles(octets: V) -> (V, V) {
@@ -53,14 +40,12 @@ macro_rules! sboxes {
             (and(octets, low), and(shr16::<4>(octets), low))
         }
 
-        /// S2 of each word: SQ on its octets, then the MixColumn of
-        /// SNOW 3G, as the scalar `s2` computes it.
+        // As the scalar `s2`.
         #[inline]
         #[target_feature(enable = $features)]
         fn snow3g_s2(words: V) -> V {
-            // Of each row the octet that the low nibble picks. The high
-            // nibble is the number of the row to keep: each of its bits
-            // chooses between two rows, or two choices, next to each other
+            // The low nibble picks an octet of each row. Each bit of the high
+            // nibble then chooses between two neighbours.
             let low = and(words, splat8(0x0f));
             let mut found = [zero(); 16];
             for (of_row, row) in found.iter_mut().zip(&SQ_ROWS) {
@@ -80,7 +65,7 @@ macro_rules! sboxes {
                 }
             }
             let r = found[0];
-            // Each octet times x modulo x^8 + x^6 + x^5 + x^3 + 1
+            // Times x modulo x^8 + x^6 + x^5 + x^3 + 1.
             let doubled = xor(double8(r), and(negative8(r), splat8(0x69)));
             let rotated = xor(
                 shuffle(xor(doubled, r), from_octets(ROTATE_RIGHT_8)),
@@ -92,20 +77,20 @@ macro_rules! sboxes {
             xor(doubled, rotated)
         }
 
-        /// S1 of each word: the round of AES on the column that the word
-        /// is, once ShiftRows has gathered its octets.
+        // A round of AES on the column that each word is, once ShiftRows is
+        // undone.
         #[inline]
         #[target_feature(enable = $features)]
         fn snow3g_s1(words: V) -> V {
             aes_round(shuffle(words, from_octets(INVERSE_SHIFT_ROWS)))
         }
 
-        /// MULα or DIVα of the octet that fills each word of `octets`.
+        // MULα or DIVα of the octet that fills each word.
         #[inline]
         #[target_feature(enable = $features)]
         fn snow3g_alpha(octets: V, digits: &[[u8; 16]; 4]) -> V {
-            // Four times a two-bit digit, plus the number of the octet
-            // within the word, indexes the word of the digit
+            // Four times a two-bit digit, plus the number of the octet within
+            // the word.
             let entry = |digit: V| or(and(digit, splat8(0x0c)), from_octets(OCTET_OF_WORD));
             let mut word = shuffle(from_octets(digits[0]), entry(shl16::<2>(octets)));
             word = xor(word, shuffle(from_octets(digits[1]), entry(octets)));
@@ -119,15 +104,14 @@ macro_rules! sboxes {
             )
         }
 
-        /// The S-boxes of ZUC on each word: S0 on its first and its third
-        /// octet from the high one, S1 on the others.
+        // S0 on the first and the third octet of each word from the high one,
+        // S1 on the others.
         #[inline]
         #[target_feature(enable = $features)]
         fn zuc_sboxes(words: V) -> V {
             let (low, high) = nibbles(words);
 
-            // S0: two rounds that each add to one nibble a four-bit S-box
-            // of the other, and the two tables that end it
+            // S0: two rounds, then the two tables that end it.
             let q1 = xor(high, shuffle(from_octets(ZUC_P1), low));
             let q2 = xor(low, shuffle(from_octets(ZUC_P2), q1));
             let s0 = xor(
@@ -135,9 +119,8 @@ macro_rules! sboxes {
                 shuffle(from_octets(ZUC_S0_OF_Q2), q2),
             );
 
-            // S1: the S-box of AES between two linear maps. The last round
-            // of AES is its S-box and ShiftRows, which the shuffle undoes
-            // beforehand.
+            // S1: the last round of AES between two linear maps. The shuffle
+            // undoes ShiftRows beforehand.
             let inner = xor(
                 shuffle(from_octets(ZUC_S1_IN.0), low),
                 shuffle(from_octets(ZUC_S1_IN.1), high),
@@ -159,18 +142,14 @@ macro_rules! generators {
         use crate::common::simd::{AesSchedule, Snow3g, Zuc};
         use crate::common::zuc::mod31;
 
-        // ── SNOW 3G ───────────────────────────────────────────────────────────
-
-        /// Three clocks of SNOW 3G. `feedback` is all ones for a clock of
-        /// the initialization, whose FSM word goes into the LFSR, and zero
-        /// for a clock that gives a keystream word. The three words are
-        /// those of the keystream; that of an initialization clock means
-        /// nothing.
+        // Three clocks, as one pass over the rows of SQ serves three.
+        // `feedback` is all ones for a clock of the initialization, whose word
+        // means nothing, and zero otherwise.
         #[inline]
         #[target_feature(enable = $features)]
         fn snow3g_clock3(state: &mut Snow3g, feedback: [u32; 3]) -> [u32; 3] {
-            // The sixteen stages are a window of the array, which moves by
-            // three: it starts over when the next three would not fit
+            // The window of sixteen stages starts over when the next three
+            // would not fit.
             if state.at > 13 {
                 state.lfsr.copy_within(state.at..state.at + 16, 0);
                 state.at = 0;
@@ -178,9 +157,8 @@ macro_rules! generators {
             let at = state.at;
             let s = &state.lfsr[at..at + 16];
 
-            // The LFSR words of four clocks: α s0 + s2 + α^-1 s11, with
-            // s1, s3 and s12 for the second clock, and so on. None of
-            // these stages is a word of these clocks.
+            // α s0 + s2 + α^-1 s11 for four clocks. None of these stages is a
+            // word of the clocks.
             let low = from_words([s[0], s[1], s[2], s[3]]);
             let high = from_words([s[11], s[12], s[13], s[14]]);
             let v = xor(
@@ -197,9 +175,7 @@ macro_rules! generators {
             );
             let v = to_words(v);
 
-            // The FSM: R1, R2 and R3 at the three clocks and after them.
-            // R2 is S1 of the R1 before it and R3 is S2 of the R2 before
-            // it; R1 takes R2, R3 and s5 of the clock before.
+            // R1, R2 and R3 at the three clocks and after them.
             let [r1_0, r2_0, r3_0] = state.r;
             let r1_1 = r2_0.wrapping_add(r3_0 ^ s[5]);
             let [r2_1, r2_2, ..] = to_words(snow3g_s1(from_words([r1_0, r1_1, 0, 0])));
@@ -208,8 +184,8 @@ macro_rules! generators {
             let r1_3 = r2_2.wrapping_add(r3_2 ^ s[7]);
             let [r2_3, ..] = to_words(snow3g_s1(from_words([r1_2, 0, 0, 0])));
 
-            // The FSM word of each clock takes s15, which after the first
-            // clock is the stage that the clock before made
+            // After the first clock, s15 is the stage that the clock before
+            // made.
             let f0 = s[15].wrapping_add(r1_0) ^ r2_0;
             let s16 = v[0] ^ (f0 & feedback[0]);
             let f1 = s16.wrapping_add(r1_1) ^ r2_1;
@@ -224,9 +200,8 @@ macro_rules! generators {
             words
         }
 
-        /// SNOW 3G from its sixteen stages after the key and the IV are
-        /// loaded: the 32 clocks of the initialization, and the clock
-        /// whose word TS 35.216 discards.
+        // Runs the 32 clocks of the initialization, and the clock whose word
+        // is discarded.
         #[target_feature(enable = $features)]
         pub(super) fn snow3g_new(stages: [u32; 16]) -> Snow3g {
             let mut state = Snow3g {
@@ -244,10 +219,9 @@ macro_rules! generators {
             state
         }
 
-        /// The next keystream words of SNOW 3G.
         #[target_feature(enable = $features)]
         pub(super) fn snow3g_fill(state: &mut Snow3g, mut words: &mut [u32]) {
-            // The words that the last call made and did not give
+            // The words that the last call made and did not give.
             while state.pending > 0 {
                 let Some((word, rest)) = words.split_first_mut() else {
                     return;
@@ -267,14 +241,9 @@ macro_rules! generators {
             }
         }
 
-        // ── ZUC ───────────────────────────────────────────────────────────────
-
-        /// R1 and R2 of ZUC after a clock, from R1 and R2, in the first
-        /// two words of `r`, and from X1 and X2: S(L1(W1L || W2H)) and
-        /// S(L2(W2L || W1H)), with W1 = R1 + X1 and W2 = R2 xor X2.
-        ///
-        /// It stays in a vector register from R to R, which is what every
-        /// clock waits for.
+        // S(L1(W1L || W2H)) and S(L2(W2L || W1H)), with W1 = R1 + X1 and W2 =
+        // R2 xor X2. R1 and R2 are the first two words of `r`, and stay in a
+        // vector register.
         #[inline]
         #[target_feature(enable = $features)]
         fn zuc_registers(r: V, x1: u32, x2: u32) -> V {
@@ -283,9 +252,8 @@ macro_rules! generators {
                 from_words([0, x2, 0, 0]),
             );
             let halves = shuffle(w, from_octets(ZUC_HALVES));
-            // L1 rotates by 2, 10, 18 and 24 bits and L2 by 8, 14, 22 and
-            // 30: the first word rotated by 2 and the second by 6, then
-            // whole octets, which are shuffles
+            // The first word rotated by 2 and the second by 6. The rotations
+            // that are left are whole octets, which are shuffles.
             let by_2 = or(shl32::<2>(halves), shr32::<30>(halves));
             let by_6 = or(shl32::<6>(halves), shr32::<26>(halves));
             let bits = xor(by_2, and(xor(by_2, by_6), from_octets(SECOND_WORD)));
@@ -302,21 +270,17 @@ macro_rules! generators {
             zuc_sboxes(linear)
         }
 
-        /// A clock of ZUC for each of `words`: the word of the nonlinear
-        /// function, added to X3, and R1 and R2 after the last. In the
-        /// initialization the word goes into the LFSR, and what is added
-        /// to X3 means nothing.
-        ///
-        /// The clocks are the loop of one function, and R1 and R2 leave
-        /// the vector as one word of 64 bits. With a function for each
-        /// clock and a word at a time, a build with `-C target-cpu=native`
-        /// passed the vector through memory at each clock, a fifth slower.
+        // A clock for each of `words`. In the initialization, the word goes
+        // into the LFSR.
+        //
+        // One function has the loop, and R1 and R2 leave the vector as one
+        // word of 64 bits. A function for each clock was a fifth slower with
+        // `-C target-cpu=native`.
         #[inline]
         #[target_feature(enable = $features)]
         fn zuc_clocks(state: &mut Zuc, mut r: V, initialization: bool, words: &mut [u32]) -> V {
             for word in words {
-                // The sixteen stages are a window of the array, which
-                // moves by one: it starts over at the end
+                // The window of sixteen stages starts over at the end.
                 if state.at == 16 {
                     state.lfsr.copy_within(16.., 0);
                     state.at = 0;
@@ -324,20 +288,20 @@ macro_rules! generators {
                 let at = state.at;
                 let s = &state.lfsr[at..at + 16];
 
-                // Bit reorganization
+                // The bit reorganization.
                 let x0 = ((s[15] & 0x7fff_8000) << 1) | (s[14] & 0xffff);
                 let x1 = ((s[11] & 0xffff) << 16) | (s[9] >> 15);
                 let x2 = ((s[7] & 0xffff) << 16) | (s[5] >> 15);
                 let x3 = ((s[2] & 0xffff) << 16) | (s[0] >> 15);
 
-                // The nonlinear function
+                // The nonlinear function.
                 let (r1_r2, _) = to_u64s(r);
                 let (r1, r2) = (r1_r2 as u32, (r1_r2 >> 32) as u32);
                 let w = (x0 ^ r1).wrapping_add(r2);
                 r = zuc_registers(r, x1, x2);
 
-                // The LFSR: 2^15 s15 + 2^17 s13 + 2^21 s10 + 2^20 s4 +
-                // (1 + 2^8) s0 modulo 2^31 - 1
+                // 2^15 s15 + 2^17 s13 + 2^21 s10 + 2^20 s4 + (1 + 2^8) s0
+                // modulo 2^31 - 1.
                 let stage = |index: usize, shift: u32| u64::from(s[index]) << shift;
                 let mut sum = stage(15, 15)
                     + stage(13, 17)
@@ -356,9 +320,8 @@ macro_rules! generators {
             r
         }
 
-        /// ZUC from its sixteen stages after the key and the IV are
-        /// loaded: the 32 clocks of the initialization, and the clock
-        /// whose word TS 35.222 discards.
+        // Runs the 32 clocks of the initialization, and the clock whose word
+        // is discarded.
         #[target_feature(enable = $features)]
         pub(super) fn zuc_new(stages: [u32; 16]) -> Zuc {
             let mut state = Zuc {
@@ -367,9 +330,7 @@ macro_rules! generators {
                 r: [0; 2],
             };
             state.lfsr[..16].copy_from_slice(&stages);
-            // The words of these 33 clocks are not keystream, and are
-            // wiped. Their number goes through `black_box` so that the
-            // compiler keeps the loop: unrolled, it is 17 kilobytes of code
+            // `black_box` keeps the loop: unrolled, it is 17 kilobytes of code.
             let mut discarded = [0u32; 33];
             let (initialization, last) = discarded.split_at_mut(32);
             let r = zuc_clocks(
@@ -385,7 +346,6 @@ macro_rules! generators {
             state
         }
 
-        /// The next keystream words of ZUC.
         #[target_feature(enable = $features)]
         pub(super) fn zuc_fill(state: &mut Zuc, words: &mut [u32]) {
             let r = from_words([state.r[0], state.r[1], 0, 0]);
@@ -394,25 +354,19 @@ macro_rules! generators {
             state.r = [r1, r2];
         }
 
-        // ── The two MACs over a keystream ─────────────────────────────────────
-
-        /// The carry-less product of two words, low word then high word.
+        // The low word, then the high word.
         #[inline]
         #[target_feature(enable = $features)]
         fn clmul(x: u64, y: u64) -> (u64, u64) {
             to_u64s(clmul_low(from_u64(x), from_u64(y)))
         }
 
-        /// 128-EIA3 over groups of 32 bits of a message that are whole:
-        /// for each, the next keystream word comes into the window, and
-        /// the set bits of the group take the keystream words at their
-        /// positions, which add up to one carry-less product.
-        ///
-        /// Four groups are sixteen octets of the message. With the bits
-        /// of each octet reversed, a word of them with its low octet first
-        /// is a group with its bits reversed; and the windows of the four
-        /// are the five keystream words around them, two by two. The four
-        /// products are added as they are, and the tag takes the sum.
+        // As `nia::eia3_groups`, four groups at a time.
+        //
+        // Four groups are sixteen octets. With the bits of each octet
+        // reversed, a word of them is a group with its bits reversed. Their
+        // windows are five keystream words, two by two. The four products are
+        // added.
         #[target_feature(enable = $features)]
         pub(super) fn eia3_groups(
             mut tag: u32,
@@ -427,7 +381,7 @@ macro_rules! generators {
             };
             let count = groups.len().min(words.len());
             let (groups, words) = (&groups[..count], &words[..count]);
-            // The first group: its window has a word from before `words`
+            // The window of the first group has a word from before `words`.
             let Some((first, groups)) = groups.split_first() else {
                 return (tag, window);
             };
@@ -436,8 +390,7 @@ macro_rules! generators {
             let (fours, last) = groups.as_chunks::<4>();
             let mut sum = zero();
             for (four, z) in fours.iter().zip(words.windows(5).step_by(4)) {
-                // The windows of the first and of the third group, then
-                // those of the second and of the fourth
+                // The windows of groups 1 and 3, then those of groups 2 and 4.
                 let exchanged = from_octets(EXCHANGED_WORDS);
                 let odd = shuffle(from_words([z[0], z[1], z[2], z[3]]), exchanged);
                 let even = shuffle(from_words([z[1], z[2], z[3], z[4]]), exchanged);
@@ -470,17 +423,12 @@ macro_rules! generators {
             (tag, window)
         }
 
-        /// 128-EIA1 over the blocks of 64 bits of a message, the last of
-        /// which is `last`: the evaluation at P of the polynomial whose
-        /// coefficients they are, times P.
-        ///
-        /// Block by block, the evaluation takes a block and is multiplied
-        /// by P, and each multiplication waits for the one before it. Four
-        /// blocks b0 to b3 after an evaluation E give
-        /// (E + b0) P^4 + b1 P^3 + b2 P^2 + b3 P, four products that wait
-        /// for nothing but E. Their sum is kept as it is, of 127 bits: its
-        /// high half times x^64 P^4 is added the next time, and it is
-        /// reduced once, at the end.
+        // As `nia::eia1_blocks`, four blocks at a time.
+        //
+        // After an evaluation E, four blocks give (E + b0) P^4 + b1 P^3 + b2
+        // P^2 + b3 P: four products that wait only for E. Their sum is reduced
+        // once, at the end. Until then, its high half times x^64 P^4 is added
+        // the next time.
         #[target_feature(enable = $features)]
         pub(super) fn eia1_blocks(p: u64, blocks: &[[u8; 8]], last: Option<u64>) -> u64 {
             use crate::common::nia::reduce64;
@@ -489,7 +437,7 @@ macro_rules! generators {
                 reduce64(low, high)
             };
             let (fours, rest) = blocks.as_flattened().as_chunks::<32>();
-            // The blocks after the last four, at most four with `last`
+            // The blocks after the last four, at most four with `last`.
             let rest = rest.as_chunks::<8>().0;
             let mut tail = [0u64; 4];
             let mut blocks_of_tail = 0;
@@ -503,8 +451,8 @@ macro_rules! generators {
             }
             let tail = &tail[..blocks_of_tail];
 
-            // The powers of P are three multiplications: a few blocks are
-            // sooner done one by one
+            // The powers of P take three multiplications: a few blocks are
+            // faster one by one.
             if fours.is_empty() && tail.len() < 4 {
                 return tail
                     .iter()
@@ -512,12 +460,12 @@ macro_rules! generators {
             }
             let p2 = multiply(p, p);
             let powers = [p, p2, multiply(p2, p), multiply(p2, p2)];
-            // x^64 P^k, reduced
+            // x^64 P^k, reduced.
             let high_powers = powers.map(|power| from_u64(reduce64(0, power)));
             let powers = powers.map(|power| from_u64(power));
 
-            // Four blocks are two vectors, a block in each half. The first
-            // block is added to the low half of the sum.
+            // Four blocks are two vectors. The first block is added to the low
+            // half of the sum.
             let mut sum = zero();
             for four in fours {
                 let (halves, _) = four.as_chunks::<16>();
@@ -538,7 +486,7 @@ macro_rules! generators {
                     ),
                 );
             }
-            // The blocks of the tail, with the powers that are left
+            // The blocks of the tail, with the powers that are left.
             if let Some((first, others)) = tail.split_first() {
                 let count = tail.len();
                 let mut next = xor(
@@ -554,10 +502,7 @@ macro_rules! generators {
             reduce64(low, high)
         }
 
-        // ── AES-128 for several keys at once ──────────────────────────────────
-
-        /// A block or a round key, whose first octet is the low one of
-        /// the number, as a vector, and back.
+        // The first octet is the low one of the number.
         #[inline]
         #[target_feature(enable = $features)]
         fn from_u128(block: u128) -> V {
@@ -571,12 +516,10 @@ macro_rules! generators {
             (u128::from(high) << 64) | u128::from(low)
         }
 
-        /// The round keys of each key (FIPS 197 §5.2), the expansions side
-        /// by side. A round key is the one before it with each word added
-        /// to the words below it, and SubWord(RotWord(w3)) with the round
-        /// constant added to all four. The last round of AES on a state
-        /// whose four columns are RotWord(w3) is SubWord of it in every
-        /// column: ShiftRows moves nothing between equal columns.
+        // The key expansions side by side (FIPS 197 §5.2).
+        //
+        // The last round of AES gives SubWord(RotWord(w3)): on four equal
+        // columns, ShiftRows moves nothing.
         #[target_feature(enable = $features)]
         pub(super) fn aes_schedules<const N: usize>(
             keys: [&[u8; 16]; N],
@@ -609,9 +552,7 @@ macro_rules! generators {
             }
         }
 
-        /// Each state encrypted with its round keys, a round of all of
-        /// them at a time: the processor runs the rounds of several states
-        /// together.
+        // A round of all the states at a time, which the processor overlaps.
         #[inline]
         #[target_feature(enable = $features)]
         fn aes_states<const N: usize>(schedules: [&AesSchedule; N], mut states: [V; N]) -> [V; N] {
@@ -629,7 +570,6 @@ macro_rules! generators {
             states
         }
 
-        /// Encrypt each block with its round keys.
         #[target_feature(enable = $features)]
         pub(super) fn aes_encrypt<const N: usize>(
             schedules: [&AesSchedule; N],
@@ -645,12 +585,9 @@ macro_rules! generators {
             }
         }
 
-        /// The CBC-MAC of each message with its round keys: its block
-        /// `first`, if it has one, the blocks of its `body` and its block
-        /// `last`. The chains advance together, a block of each at a time.
-        /// A chain that has no block at a step is encrypted with the
-        /// others, and what that gives is not used: its state after its
-        /// body was put aside.
+        // The blocks of a message are `first`, if there is one, `body` and
+        // `last`. The chains advance together. A chain that has no block at a
+        // step is encrypted too, and the result is not used.
         #[target_feature(enable = $features)]
         pub(super) fn aes_cbc_mac<const N: usize>(
             schedules: [&AesSchedule; N],
@@ -674,7 +611,7 @@ macro_rules! generators {
                 }
             }
 
-            // The state of each chain after its body
+            // The state of each chain after its body.
             let mut after_body = states;
             let steps = body.iter().map(|body| body.len()).max().unwrap_or(0);
             for step in 0..steps {
@@ -701,16 +638,13 @@ macro_rules! generators {
             macs
         }
 
-        /// The counter block of 128-EEA2 with the number `number`, after
-        /// the eight octets of `prefix`.
         #[inline]
         #[target_feature(enable = $features)]
         fn counter_block(prefix: u64, number: u64) -> V {
             from_u128(u128::from(prefix) | (u128::from(number.swap_bytes()) << 64))
         }
 
-        /// AES in counter mode on one message: eight counter blocks are
-        /// encrypted at a time.
+        // Eight counter blocks at a time.
         #[target_feature(enable = $features)]
         pub(super) fn aes_ctr(schedule: &AesSchedule, prefix: u64, data: &mut [u8]) {
             let (blocks, end) = data.as_chunks_mut::<16>();
@@ -732,8 +666,8 @@ macro_rules! generators {
                 }
                 number += 8;
             }
-            // The blocks after the last eight, and the octets after the
-            // last block
+            // The blocks after the last eight, and the octets after the last
+            // block.
             if !last.is_empty() || !end.is_empty() {
                 let keystream = keystream(number);
                 for (block, keystream) in last.iter_mut().zip(keystream) {
@@ -746,8 +680,7 @@ macro_rules! generators {
             }
         }
 
-        /// The carry-less product of two words, for the caller that is
-        /// not compiled for the instruction.
+        // For a caller that is not compiled for the instruction.
         #[target_feature(enable = $features)]
         pub(super) fn carry_less_product(x: u64, y: u64) -> (u64, u64) {
             clmul(x, y)
@@ -760,10 +693,8 @@ macro_rules! lanes {
     ($features:literal, $lanes:literal) => {
         use crate::common::simd::{Snow3gLanes, ZucLanes};
 
-        /// One clock of SNOW 3G for each of `words`, on the generators of
-        /// a vector at once: word `i` of every vector is that of generator
-        /// `i`. A generator whose `feedback` is all ones is in its
-        /// initialization, and its word means nothing.
+        // One clock of every generator for each of `words`. Word `i` of a
+        // vector is that of generator `i`.
         #[target_feature(enable = $features)]
         pub(super) fn snow3g_lanes_clocks(
             state: &mut Snow3gLanes<$lanes>,
@@ -774,8 +705,7 @@ macro_rules! lanes {
             let [r1, r2, r3] = state.r;
             let (mut r1, mut r2, mut r3) = (from_words(r1), from_words(r2), from_words(r3));
             for word in words {
-                // The sixteen stages are a window of the array, which
-                // moves by one: it starts over at the end
+                // The window of sixteen stages starts over at the end.
                 if state.at == 16 {
                     state.lfsr.copy_within(16.., 0);
                     state.at = 0;
@@ -784,7 +714,7 @@ macro_rules! lanes {
                 let stage = |index: usize| from_words(state.lfsr[at + index]);
                 let (s0, s11) = (stage(0), stage(11));
 
-                // The LFSR: α s0 + s2 + α^-1 s11
+                // α s0 + s2 + α^-1 s11.
                 let v = xor(xor(shl32::<8>(s0), shr32::<8>(s11)), stage(2));
                 let v = xor(
                     v,
@@ -795,7 +725,6 @@ macro_rules! lanes {
                     snow3g_alpha(shuffle(s11, from_octets(LOW_OCTETS)), &DIV_ALPHA),
                 );
 
-                // The FSM
                 let f = xor(add32(stage(15), r1), r2);
                 let r = add32(r2, xor(r3, stage(5)));
                 r3 = snow3g_s2(r2);
@@ -809,9 +738,8 @@ macro_rules! lanes {
             state.r = [to_words(r1), to_words(r2), to_words(r3)];
         }
 
-        /// The sum of two numbers modulo 2^31 - 1, each in [0, 2^31 - 1]:
-        /// 2^31 is 1, so what is above bit 30 is added to what is below.
-        /// The sum of numbers that are not both zero is not zero.
+        // The sum modulo 2^31 - 1 of two numbers in [0, 2^31 - 1]. It is zero
+        // only if both are.
         #[inline]
         #[target_feature(enable = $features)]
         fn zuc_add(a: V, b: V) -> V {
@@ -822,10 +750,8 @@ macro_rules! lanes {
             )
         }
 
-        /// One clock of ZUC for each of `words`, on the generators of a
-        /// vector at once: word `i` of every vector is that of generator
-        /// `i`. A generator whose `initialization` is all ones is in its
-        /// initialization, and its word means nothing.
+        // One clock of every generator for each of `words`. Word `i` of a
+        // vector is that of generator `i`.
         #[target_feature(enable = $features)]
         pub(super) fn zuc_lanes_clocks(
             state: &mut ZucLanes<$lanes>,
@@ -846,22 +772,20 @@ macro_rules! lanes {
                 let stage = |index: usize| from_words(state.lfsr[at + index]);
                 let (s0, s15) = (stage(0), stage(15));
 
-                // Bit reorganization: the high sixteen bits of a stage of
-                // 31 bits are those above its bit 14
+                // The high sixteen bits of a stage of 31 bits are those above
+                // its bit 14.
                 let x0 = or(shl32::<16>(shr32::<15>(s15)), and(stage(14), low_half));
                 let x1 = or(shl32::<16>(stage(11)), shr32::<15>(stage(9)));
                 let x2 = or(shl32::<16>(stage(7)), shr32::<15>(stage(5)));
                 let x3 = or(shl32::<16>(stage(2)), shr32::<15>(s0));
 
-                // The nonlinear function: W, then R1 = S(L1(W1L || W2H))
-                // and R2 = S(L2(W2L || W1H))
+                // W, then R1 = S(L1(W1L || W2H)) and R2 = S(L2(W2L || W1H)).
                 let w = add32(xor(x0, r1), r2);
                 let (w1, w2) = (add32(r1, x1), xor(r2, x2));
                 let u = or(shl32::<16>(w1), shr32::<16>(w2));
                 let v = or(shl32::<16>(w2), shr32::<16>(w1));
-                // L1 rotates by 2, 10, 18 and 24 bits and L2 by 8, 14, 22
-                // and 30: by 2 or by 6, then by whole octets, which are
-                // shuffles
+                // Rotations by 2 or by 6 bits, then by whole octets, which are
+                // shuffles.
                 let u_2 = or(shl32::<2>(u), shr32::<30>(u));
                 let v_6 = or(shl32::<6>(v), shr32::<26>(v));
                 let by_8 = from_octets(ROTATE_LEFT_8);
@@ -878,9 +802,9 @@ macro_rules! lanes {
                 r1 = zuc_sboxes(l1);
                 r2 = zuc_sboxes(l2);
 
-                // The LFSR: 2^15 s15 + 2^17 s13 + 2^21 s10 + 2^20 s4 +
-                // (1 + 2^8) s0 modulo 2^31 - 1. A stage times a power of
-                // two is the stage rotated within its 31 bits.
+                // 2^15 s15 + 2^17 s13 + 2^21 s10 + 2^20 s4 + (1 + 2^8) s0
+                // modulo 2^31 - 1. A stage times a power of two is a rotation
+                // of its 31 bits.
                 let s13 = stage(13);
                 let s10 = stage(10);
                 let s4 = stage(4);
@@ -896,8 +820,8 @@ macro_rules! lanes {
                     ),
                     zuc_add(times_2_8, s0),
                 );
-                // In the initialization the word W, without its low bit,
-                // goes into the LFSR
+                // In the initialization, W without its low bit goes into the
+                // LFSR.
                 let sum = zuc_add(sum, and(shr32::<1>(w), initialization));
 
                 *word = to_words(xor(w, x3));

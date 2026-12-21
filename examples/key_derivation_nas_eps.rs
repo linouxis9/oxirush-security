@@ -15,8 +15,7 @@
    limitations under the License.
 */
 
-//! Demonstrate the EPS key derivation chain per TS 33.401 Annex A:
-//! CK || IK -> KASME -> KNASint / KNASenc -> KeNB -> NH
+//! Derives the keys of 4G: CK and IK, KASME, then the NAS keys, KeNB and NH.
 
 use oxirush_security::identity::Algorithm;
 use oxirush_security::identity::Plmn;
@@ -26,29 +25,29 @@ use oxirush_security::nas_eps::{
 use oxirush_security::{Autn, Ck, Ik, NasCount, SecurityError};
 
 fn main() -> Result<(), SecurityError> {
-    // Example key material; in practice CK, IK and AUTN come from EPS AKA
+    // Example values. A real CK, IK and AUTN come from EPS AKA.
     let ck = Ck::new(&[0x11; 16]);
     let ik = Ik::new(&[0x22; 16]);
     let autn = Autn::new(&[0; 16]);
     let serving_network = Plmn::new("208", "93")?;
 
-    // CK || IK -> KASME
+    // CK, IK -> KASME.
     let k_asme = derive_kasme(&ck, &ik, serving_network, &autn);
     println!("KASME: {}", hex::encode(k_asme.as_octets()));
 
-    // KASME -> KNASint, the 128-bit integrity key of the selected algorithm
+    // KASME -> KNASint.
     let k_nas_int = derive_knas_int(&k_asme, Algorithm::Aes);
     println!("KNASint (EIA2): {}", hex::encode(k_nas_int.as_octets()));
 
-    // KASME -> KNASenc, the 128-bit ciphering key of the selected algorithm
+    // KASME -> KNASenc.
     let k_nas_enc = derive_knas_enc(&k_asme, Algorithm::Aes);
     println!("KNASenc (EEA2): {}", hex::encode(k_nas_enc.as_octets()));
 
-    // KASME -> KeNB (for initial context setup), with the uplink NAS COUNT
+    // KASME -> KeNB.
     let k_enb = derive_kenb(&k_asme, NasCount::ZERO);
     println!("KeNB: {}", hex::encode(k_enb.as_octets()));
 
-    // KeNB -> NH (for handover, NCC=1)
+    // KeNB -> NH, for a handover.
     let nh = derive_nh(&k_asme, &k_enb);
     println!("NH (NCC=1): {}", hex::encode(nh.as_octets()));
 

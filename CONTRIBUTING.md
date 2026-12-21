@@ -8,21 +8,26 @@ python3 -I tests/five_g_aka_chain.py
 python3 -I tests/interworking_keys.py
 ```
 
-The two Python programs derive the 5G AKA chain and the keys of a change
-between 5GS and EPS a second time, with the HMAC-SHA-256 of Python's
-standard library, and compare them with the crate's.
+The two Python programs compute the 5G AKA keys, and the keys of a move between 4G and 5G,
+a second time. They fail if the crate has other values.
 
-The repository has three more programs, which the published crate does not
-have:
+The repository has three more test programs:
 
 | Directory | What it checks |
 |-----------|----------------|
-| [`differential/`](differential/README.md) | MILENAGE against the `milenage` crate, Open5GS and free5GC on a million random subscribers |
-| [`leftovers/`](leftovers/README.md) | That no key, round key or keystream is left on the stack or in the registers after each operation |
-| [`emulated-aarch64/`](emulated-aarch64/README.md) | The AArch64 vector code against the scalar code, on an emulated processor |
+| [`differential/`](differential/README.md) | MILENAGE gives the same values as three other implementations |
+| [`leftovers/`](leftovers/README.md) | No key stays on the stack or in a register after a call, on x86-64 |
+| [`emulated-aarch64/`](emulated-aarch64/README.md) | The AArch64 code gives the right values and leaves no key |
 
-`examples/` has five programs, such as
-`cargo run --example suci_conceal --features suci`.
+Run `leftovers/` after a change of code that uses a key.
+
+## Examples
+
+`examples/` has five programs. For example:
+
+```sh
+cargo run --example suci_conceal --features suci
+```
 
 ## Fuzzing
 
@@ -30,17 +35,16 @@ have:
 cargo +nightly fuzz run algorithms -- -max_total_time=60
 ```
 
-`fuzz/` has six [cargo-fuzz](https://crates.io/crates/cargo-fuzz) targets.
-CI runs each for a minute at a push, an hour each weekday, and four hours on
-Saturday.
+This needs [cargo-fuzz](https://crates.io/crates/cargo-fuzz). `cargo +nightly fuzz list`
+prints the six targets.
 
 ## Benchmarks
 
-[`benches/README.md`](benches/README.md) has the figures and the commands.
+See [`benches/README.md`](benches/README.md).
 
 ## Pull requests
 
-A pull request comes with a test for what it changes. Sign off your commits
-(`git commit -s`): by contributing you agree to the [Developer Certificate
-of Origin](https://developercertificate.org/). [SECURITY.md](SECURITY.md)
-says how to report a vulnerability.
+- Add a test for what you change.
+- Sign off your commits with `git commit -s`. This means that you agree to the
+  [Developer Certificate of Origin](https://developercertificate.org/).
+- Report a vulnerability in private. See [SECURITY.md](SECURITY.md).

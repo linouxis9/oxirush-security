@@ -15,23 +15,16 @@
    limitations under the License.
 */
 
-//! SNOW 3G, ZUC and the carry-less multiplication on the vector, AES and
-//! polynomial-multiplication instructions of x86-64 and AArch64.
+//! SNOW 3G, ZUC, AES and the carry-less multiplication on the vector
+//! instructions of x86-64 and AArch64.
 //!
-//! This is the one module of the crate with `unsafe` code, and what the
-//! crate writes of it is of two kinds. The first is a call of a function
-//! that is compiled for instructions which the build does not assume. Such
-//! a call is sound when the processor has the instructions, which
-//! [`available`] has seen before every one of them, and [`wide_available`]
-//! before those of the 256-bit vectors. The functions themselves, in the
-//! module of the architecture, are safe code. The second is [`clear`],
-//! instructions that set to zero registers and the stack below the stack
-//! pointer, where what has returned was. The rest is inside
-//! `cpufeatures::new!`, which asks the processor or the system what it
-//! has. The tests drop values in place, to read what their drop leaves.
+//! This is the only module with `unsafe` code, of two kinds:
 //!
-//! The scalar generators of `snow3g` and `zuc` are used where the
-//! instructions are missing, and the tests compare the two.
+//! - a call of a function that is compiled for instructions which the build
+//!   does not assume. [`available`] or [`wide_available`] has seen them on the
+//!   processor before every call. The functions themselves are safe code;
+//! - [`clear`], which sets registers and the stack below the stack pointer to
+//!   zero.
 #![allow(unsafe_code)]
 
 use zeroize::{Zeroize, Zeroizing};
@@ -58,11 +51,8 @@ mod arch;
 #[path = "x86_64_avx2.rs"]
 mod wide;
 
-// The processor is asked through `cpufeatures`, which needs no standard
-// library: CPUID on x86-64, and on AArch64 the auxiliary vector of Linux and
-// Android, while Apple's processors all have the instructions. Elsewhere,
-// and on a target without an operating system, the answer is what the build
-// enables (`-C target-feature`, `-C target-cpu`). Each answer is kept.
+// `cpufeatures` needs no standard library, and keeps the answer. On a target
+// without an operating system, the answer is what the build enables.
 #[cfg(target_arch = "x86_64")]
 cpufeatures::new!(vector_128, "ssse3", "sse4.1", "aes", "pclmulqdq");
 #[cfg(target_arch = "x86_64")]
@@ -72,20 +62,19 @@ cpufeatures::new!(avx, "avx");
 #[cfg(target_arch = "aarch64")]
 cpufeatures::new!(vector_128, "aes");
 
-/// What the tests, the fuzz targets and the emulated program let the crate
-/// use of the processor.
+// What the tests, the fuzz targets and the emulated program allow the crate to
+// use.
 #[cfg(any(test, oxirush_security_hooks))]
 mod allowed {
     #[derive(Clone, Copy, PartialEq)]
     pub(super) enum Allowed {
         All,
-        /// The vectors of 128 bits, as on a processor without wider ones.
+        // No vectors wider than 128 bits.
         Narrow,
-        /// No vector instruction.
         Scalar,
     }
 
-    // A test sets it for its own thread, since tests run side by side
+    // For each thread, since tests run side by side.
     #[cfg(test)]
     std::thread_local! {
         static ALLOWED: core::cell::Cell<Allowed> = const { core::cell::Cell::new(Allowed::All) };
@@ -101,9 +90,8 @@ mod allowed {
         ALLOWED.replace(allowed)
     }
 
-    // Outside the tests it is one value for the program, which needs no
-    // standard library: a fuzz target and the emulated program have one
-    // thread
+    // One value for the program: a fuzz target and the emulated program have
+    // one thread.
     #[cfg(not(test))]
     static ALLOWED: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 
@@ -136,21 +124,18 @@ fn allowing<R>(allowed: Allowed, work: impl FnOnce() -> R) -> R {
     result
 }
 
-/// Run `work` with the vector paths turned off, as on a processor without
-/// the instructions.
+// Runs `work` without the vector code.
 #[cfg(any(test, oxirush_security_hooks))]
 pub(crate) fn scalar<R>(work: impl FnOnce() -> R) -> R {
     allowing(Allowed::Scalar, work)
 }
 
-/// Run `work` with the vectors of 256 bits turned off, as on a processor
-/// that has those of 128 bits alone.
+// Runs `work` without the vectors of 256 bits.
 #[cfg(any(test, oxirush_security_hooks))]
 pub(crate) fn narrow<R>(work: impl FnOnce() -> R) -> R {
     allowing(Allowed::Narrow, work)
 }
 
-/// Whether the processor has the instructions of the vector paths.
 #[inline]
 pub(crate) fn available() -> bool {
     #[cfg(any(test, oxirush_security_hooks))]
@@ -163,18 +148,17 @@ pub(crate) fn available() -> bool {
     detected()
 }
 
-/// Whether an AArch64 processor has the instructions of the vector paths.
 #[cfg(target_arch = "aarch64")]
 #[inline]
 fn detected() -> bool {
-    // The vectors are built from words with their low octet first
+    // The vectors are built from words with their low octet first.
     if cfg!(target_endian = "big") {
         return false;
     }
     if vector_128::get() {
         return true;
     }
-    // On another system the standard library knows how to ask
+    // On another system, the standard library knows how to ask.
     #[cfg(feature = "std")]
     return std::arch::is_aarch64_feature_detected!("neon")
         && std::arch::is_aarch64_feature_detected!("aes");
@@ -182,8 +166,7 @@ fn detected() -> bool {
     false
 }
 
-/// Whether the processor also has the instructions of the generators that
-/// run eight side by side.
+// For eight generators side by side.
 #[inline]
 pub(crate) fn wide_available() -> bool {
     #[cfg(any(test, oxirush_security_hooks))]
@@ -196,43 +179,33 @@ pub(crate) fn wide_available() -> bool {
     false
 }
 
-/// Set to zero `depth` octets of the stack below the stack pointer, and
-/// the registers that a function need not give back as it found them:
-/// work that has returned may have left a key, a round key or keystream in
-/// any of them. `depth` is a multiple of 64.
-///
-/// One block of instructions does both, without a call: a value that the
-/// function holds across it, its result for instance, stays in a register
-/// that the block does not write, which the function gives back to its
-/// caller as it found it.
-///
-/// On x86-64 the registers are RAX, RCX, RDX, RSI, RDI, R8 to R11 and the
-/// sixteen vector registers, whole. A build that enables AVX-512 for every
-/// processor may use ZMM16 to ZMM31 and the mask registers as well, which
-/// are not cleared here.
-///
-/// The stack is written from the stack pointer down, 64 octets at a time,
-/// so that a stack that is too short for `depth` ends at its guard page,
-/// as it does for a function with a frame of that size.
+// Sets to zero `depth` octets of the stack below the stack pointer, and the
+// registers that a call may change. `depth` is a multiple of 64.
+//
+// One block of instructions does both, without a call: a value that the caller
+// holds stays in a register that the block does not write.
+//
+// A build that enables AVX-512 for every processor may also use ZMM16 to ZMM31
+// and the mask registers, which are not cleared.
+//
+// The stack is written from the stack pointer down, so that a stack that is
+// too short ends at its guard page.
 #[cfg(all(target_arch = "x86_64", not(oxirush_security_unwiped)))]
 #[inline(always)]
 pub(crate) fn clear(depth: usize) {
     if avx::get() {
-        // SAFETY: `vzeroall` and the stores of 256 bits are instructions
-        // of AVX, which the processor has: `avx` has just seen it. The
-        // block writes the registers that the compiler is told are
-        // written, and the stack below the stack pointer, where nothing
-        // lives: the compiler is not told that the block leaves the stack
-        // alone, so it keeps nothing there, and what the work put there
-        // has returned. It reads no memory.
+        // SAFETY: `avx` has just seen the instructions of AVX. The compiler is
+        // told which registers are written. Nothing lives below the stack
+        // pointer: the compiler is not told that the block leaves the stack
+        // alone, so it keeps nothing there. The block reads no memory.
         unsafe {
             core::arch::asm!(
                 "vzeroall",
                 "mov rax, rsp",
                 "neg rcx",
                 "add rcx, rax",
-                // The 64 octets below the stack pointer, then whole
-                // lines of 64 octets down to the last
+                // The 64 octets below the stack pointer, then whole lines of 64
+                // octets.
                 "vmovdqu ymmword ptr [rax - 32], ymm0",
                 "vmovdqu ymmword ptr [rax - 64], ymm0",
                 "and rax, -64",
@@ -261,9 +234,7 @@ pub(crate) fn clear(depth: usize) {
             );
         }
     } else {
-        // SAFETY: as above, with the instructions of SSE2, which every
-        // x86-64 processor has. Without AVX the vector registers have 128
-        // bits.
+        // SAFETY: as above, with SSE2, which every x86-64 processor has.
         unsafe {
             core::arch::asm!(
                 "pxor xmm0, xmm0",
@@ -319,23 +290,18 @@ pub(crate) fn clear(depth: usize) {
     }
 }
 
-/// Set to zero `depth` octets of the stack below the stack pointer, and
-/// the registers that a function need not give back as it found them, as
-/// the function of x86-64 does. `depth` is a multiple of 64.
-///
-/// On AArch64 the registers are X0 to X17 and the thirty-two vector
-/// registers. A function gives the low halves of V8 to V15 back as it
-/// found them, and not their high halves: the compiler, which is told that
-/// the block writes them, keeps the low halves of the caller.
+// As on x86-64. The registers are X0 to X17 and the thirty-two vector
+// registers.
+//
+// A function must give back the low halves of V8 to V15. The compiler is told
+// that the block writes them, and keeps the caller's.
 #[cfg(all(target_arch = "aarch64", not(oxirush_security_unwiped)))]
 #[inline(always)]
 pub(crate) fn clear(depth: usize) {
-    // SAFETY: the block writes the registers that the compiler is told
-    // are written, and the stack below the stack pointer, where nothing
-    // lives: the compiler is not told that the block leaves the stack
-    // alone, so it keeps nothing there, and what the work put there has
-    // returned. It reads no memory. Its instructions are those of every
-    // AArch64 processor.
+    // SAFETY: the compiler is told which registers are written. Nothing lives
+    // below the stack pointer: the compiler is not told that the block leaves
+    // the stack alone, so it keeps nothing there. The block reads no memory.
+    // Every AArch64 processor has its instructions.
     unsafe {
         core::arch::asm!(
             "mov x9, sp",
@@ -371,10 +337,8 @@ pub(crate) fn clear(depth: usize) {
             out("x12") _, out("x13") _, out("x14") _, out("x15") _, out("x16") _, out("x17") _,
         );
     }
-    // SAFETY: the block writes registers alone, each of which the
-    // compiler is told is written, and neither memory nor the stack. Its
-    // instructions are those of NEON, which the build has for every
-    // processor of the target.
+    // SAFETY: the block writes only registers, and the compiler is told which.
+    // The build has NEON for every processor of the target.
     #[cfg(target_feature = "neon")]
     unsafe {
         core::arch::asm!(
@@ -421,8 +385,7 @@ pub(crate) fn clear(depth: usize) {
     }
 }
 
-/// The stack pointer, for the scan of `leftovers/` to know which octets
-/// [`clear`] has just written: those below it.
+// For the scan of `leftovers/`: [`clear`] has just written what is below it.
 #[cfg(all(
     oxirush_security_hooks,
     not(oxirush_security_unwiped),
@@ -431,7 +394,7 @@ pub(crate) fn clear(depth: usize) {
 #[inline(always)]
 pub(crate) fn stack_pointer() -> usize {
     let pointer: usize;
-    // SAFETY: the instruction reads the stack pointer and nothing else.
+    // SAFETY: the instruction only reads the stack pointer.
     unsafe {
         #[cfg(target_arch = "x86_64")]
         core::arch::asm!("mov {}, rsp", out(reg) pointer, options(nomem, nostack, preserves_flags));
@@ -441,38 +404,31 @@ pub(crate) fn stack_pointer() -> usize {
     pointer
 }
 
-/// SNOW 3G on vector instructions. It exists only on a processor that has
-/// them: [`Snow3g::new`] is the one way to make it.
+// Exists only on a processor with the instructions: [`Snow3g::new`] checks.
 pub(crate) struct Snow3g {
-    /// The sixteen stages of the LFSR are `lfsr[at..at + 16]`. Three clocks
-    /// write the next three words after them and move `at` by three.
+    // The stages are `lfsr[at..at + 16]`. Three clocks write the next three
+    // words after them.
     lfsr: [u32; 32],
     at: usize,
-    /// R1, R2 and R3 of the FSM.
+    // R1, R2 and R3.
     r: [u32; 3],
-    /// The keystream words of the last three clocks, and how many of them,
-    /// at the end, no call has taken yet.
+    // The words of the last three clocks. The last `pending` ones are not
+    // taken yet.
     ready: [u32; 3],
     pending: usize,
 }
 
 impl Snow3g {
-    /// The generator from the sixteen stages that the key and the IV give,
-    /// or `None` on a processor without the instructions.
     pub(crate) fn new(stages: [u32; 16]) -> Option<Self> {
         if !available() {
             return None;
         }
-        // SAFETY: the processor has the instructions that the function is
-        // compiled for, which `available` has just seen.
+        // SAFETY: `available` has just seen the instructions.
         Some(unsafe { arch::snow3g_new(stages) })
     }
 
-    /// The next keystream words.
     pub(crate) fn fill(&mut self, words: &mut [u32]) {
-        // SAFETY: `self` was made by `new`, which found the instructions
-        // that the function is compiled for. A processor does not lose
-        // them.
+        // SAFETY: `new` found the instructions.
         unsafe { arch::snow3g_fill(self, words) }
     }
 }
@@ -487,34 +443,27 @@ impl Zeroize for Snow3g {
     }
 }
 
-/// ZUC on vector instructions. It exists only on a processor that has
-/// them: [`Zuc::new`] is the one way to make it.
+// Exists only on a processor with the instructions: [`Zuc::new`] checks.
 pub(crate) struct Zuc {
-    /// The sixteen stages of the LFSR are `lfsr[at..at + 16]`. A clock
-    /// writes the next one after them and moves `at` by one.
+    // The stages are `lfsr[at..at + 16]`. A clock writes the next one after
+    // them.
     lfsr: [u32; 32],
     at: usize,
-    /// R1 and R2 of the nonlinear function.
+    // R1 and R2.
     r: [u32; 2],
 }
 
 impl Zuc {
-    /// The generator from the sixteen stages that the key and the IV give,
-    /// or `None` on a processor without the instructions.
     pub(crate) fn new(stages: [u32; 16]) -> Option<Self> {
         if !available() {
             return None;
         }
-        // SAFETY: the processor has the instructions that the function is
-        // compiled for, which `available` has just seen.
+        // SAFETY: `available` has just seen the instructions.
         Some(unsafe { arch::zuc_new(stages) })
     }
 
-    /// The next keystream words.
     pub(crate) fn fill(&mut self, words: &mut [u32]) {
-        // SAFETY: `self` was made by `new`, which found the instructions
-        // that the function is compiled for. A processor does not lose
-        // them.
+        // SAFETY: `new` found the instructions.
         unsafe { arch::zuc_fill(self, words) }
     }
 }
@@ -527,51 +476,46 @@ impl Zeroize for Zuc {
     }
 }
 
-/// SNOW 3G for `N` messages at once, on vector instructions: word `i` of
-/// every array is that of message `i`. It exists only on a processor that
-/// has the instructions of its `N`: `new` is the one way to make it.
+// `N` messages at once: word `i` of every array is that of message `i`.
+//
+// Exists only on a processor with the instructions for `N`: `new` checks.
 #[cfg(feature = "batch")]
 pub(crate) struct Snow3gLanes<const N: usize> {
-    /// The sixteen stages of the LFSRs are `lfsr[at..at + 16]`. A clock
-    /// writes the next one after them and moves `at` by one.
+    // The stages are `lfsr[at..at + 16]`. A clock writes the next ones after
+    // them.
     lfsr: [[u32; N]; 32],
-    /// R1, R2 and R3 of the FSMs.
+    // R1, R2 and R3.
     r: [[u32; N]; 3],
     at: usize,
 }
 
-/// ZUC for `N` messages at once, as [`Snow3gLanes`] is SNOW 3G.
+// As [`Snow3gLanes`].
 #[cfg(feature = "batch")]
 pub(crate) struct ZucLanes<const N: usize> {
-    /// The sixteen stages of the LFSRs are `lfsr[at..at + 16]`. A clock
-    /// writes the next one after them and moves `at` by one.
+    // The stages are `lfsr[at..at + 16]`. A clock writes the next ones after
+    // them.
     lfsr: [[u32; N]; 32],
-    /// R1 and R2 of the nonlinear functions.
+    // R1 and R2.
     r: [[u32; N]; 2],
     at: usize,
 }
 
-/// `N` generators of one kind, which [`lanes::run`] gives their messages.
 #[cfg(feature = "batch")]
 pub(crate) trait Generators<const N: usize>: Zeroize {
-    /// Give generator `lane` the sixteen stages that a key and an IV give,
-    /// and registers at zero.
+    // Sets the registers to zero too.
     fn load(&mut self, lane: usize, stages: &[u32; 16]);
 
-    /// One clock for each of `words`. The generators whose word of
-    /// `initialization` is all ones are in their initialization: their
-    /// word goes into their LFSR and means nothing.
+    // One clock for each of `words`. A generator whose word of
+    // `initialization` is all ones is in its initialization, and its word
+    // means nothing.
     fn clocks(&mut self, initialization: [u32; N], words: &mut [[u32; N]]);
 }
 
-/// The lane generators of a width: how they are made, which is where the
-/// processor is asked for the instructions of `$clocks`, and their clocks.
 #[cfg(feature = "batch")]
 macro_rules! lane_generators {
     ($generators:ident, $registers:literal, $lanes:literal, $available:path, $clocks:path) => {
         impl $generators<$lanes> {
-            /// The generators without key, or `None` on a processor
-            /// without the instructions.
+            // Generators without a key.
             pub(crate) fn new() -> Option<Self> {
                 $available().then_some(Self {
                     lfsr: [[0; $lanes]; 32],
@@ -592,9 +536,7 @@ macro_rules! lane_generators {
             }
 
             fn clocks(&mut self, initialization: [u32; $lanes], words: &mut [[u32; $lanes]]) {
-                // SAFETY: `self` was made by `new`, which found the
-                // instructions that the function is compiled for. A
-                // processor does not lose them.
+                // SAFETY: `new` found the instructions.
                 unsafe { $clocks(self, initialization, words) }
             }
         }
@@ -618,14 +560,12 @@ lane_generators!(Snow3gLanes, 3, 8, wide_available, wide::snow3g_lanes_clocks);
 #[cfg(all(target_arch = "x86_64", feature = "batch"))]
 lane_generators!(ZucLanes, 2, 8, wide_available, wide::zuc_lanes_clocks);
 
-/// Above this many messages, the generators that run eight side by side
-/// are faster than those that run four, where the processor has both.
+// Above this many messages, eight generators are faster than four.
 #[cfg(all(target_arch = "x86_64", feature = "batch"))]
 const WIDE_FROM: usize = 4;
 
-/// Give each of the `count` messages of `streams` its SNOW 3G keystream,
-/// from generators that run side by side. `false` on a processor without
-/// the instructions, where nothing is done.
+// Returns `false` on a processor without the instructions, and then does
+// nothing.
 #[cfg(feature = "batch")]
 pub(crate) fn snow3g_lanes<S: lanes::Stream>(
     count: usize,
@@ -648,8 +588,7 @@ pub(crate) fn snow3g_lanes<S: lanes::Stream>(
     true
 }
 
-/// Give each of the `count` messages of `streams` its ZUC keystream, as
-/// [`snow3g_lanes`] does for SNOW 3G.
+// As [`snow3g_lanes`].
 #[cfg(feature = "batch")]
 pub(crate) fn zuc_lanes<S: lanes::Stream>(count: usize, streams: impl Iterator<Item = S>) -> bool {
     if count == 0 {
@@ -669,24 +608,20 @@ pub(crate) fn zuc_lanes<S: lanes::Stream>(count: usize, streams: impl Iterator<I
     true
 }
 
-/// The eleven round keys of AES-128. The first octet of a round key, as of
-/// a block, is the low one of the number.
+// The eleven round keys of AES-128. The first octet is the low one of the
+// number.
 pub(crate) type AesSchedule = [u128; 11];
 
-/// The instructions of the vector code, seen on this processor: what the
-/// functions that need them ask for.
+// Proof that the processor has the instructions.
 #[derive(Clone, Copy)]
 pub(crate) struct Instructions(());
 
 impl Instructions {
-    /// `None` on a processor without the instructions.
     pub(crate) fn detect() -> Option<Self> {
         available().then_some(Self(()))
     }
 
-    /// 128-EIA3 over whole groups of 32 bits of a message, with the
-    /// keystream word that follows each: the tag and the window after
-    /// them.
+    // Returns the tag and the window after the groups.
     pub(crate) fn eia3_groups(
         self,
         tag: u32,
@@ -694,37 +629,30 @@ impl Instructions {
         groups: &[[u8; 4]],
         words: &[u32],
     ) -> (u32, u64) {
-        // SAFETY: `self` was made by `detect`, which found the
-        // instructions that the function is compiled for.
+        // SAFETY: `detect` found the instructions.
         unsafe { arch::eia3_groups(tag, window, groups, words) }
     }
 
-    /// The round keys of each key of AES-128. They are wiped with what
-    /// holds them.
     pub(crate) fn aes_schedules<const N: usize>(
         self,
         keys: [&[u8; 16]; N],
     ) -> Zeroizing<[AesSchedule; N]> {
         let mut schedules = Zeroizing::new([[0; 11]; N]);
-        // SAFETY: `self` was made by `detect`, which found the
-        // instructions that the function is compiled for.
+        // SAFETY: `detect` found the instructions.
         unsafe { arch::aes_schedules(keys, &mut schedules) };
         schedules
     }
 
-    /// Encrypt each block with its round keys.
     pub(crate) fn aes_encrypt<const N: usize>(
         self,
         schedules: [&AesSchedule; N],
         blocks: &mut [u128; N],
     ) {
-        // SAFETY: `self` was made by `detect`, which found the
-        // instructions that the function is compiled for.
+        // SAFETY: `detect` found the instructions.
         unsafe { arch::aes_encrypt(schedules, blocks) }
     }
 
-    /// The CBC-MAC of each message with its round keys: its block `first`,
-    /// if it has one, the blocks of its `body` and its block `last`.
+    // The blocks of a message are `first`, if there is one, `body` and `last`.
     pub(crate) fn aes_cbc_mac<const N: usize>(
         self,
         schedules: [&AesSchedule; N],
@@ -732,43 +660,35 @@ impl Instructions {
         body: [&[[u8; 16]]; N],
         last: &[u128; N],
     ) -> [u128; N] {
-        // SAFETY: `self` was made by `detect`, which found the
-        // instructions that the function is compiled for.
+        // SAFETY: `detect` found the instructions.
         unsafe { arch::aes_cbc_mac(schedules, first, body, last) }
     }
 
-    /// AES in counter mode on one message, whose counter blocks begin
-    /// with the eight octets of `prefix` and end with their number.
+    // A counter block is the eight octets of `prefix`, then its number.
     pub(crate) fn aes_ctr(self, schedule: &AesSchedule, prefix: u64, data: &mut [u8]) {
-        // SAFETY: `self` was made by `detect`, which found the
-        // instructions that the function is compiled for.
+        // SAFETY: `detect` found the instructions.
         unsafe { arch::aes_ctr(schedule, prefix, data) }
     }
 
-    /// 128-EIA1 over the blocks of 64 bits of a message, the last of which
-    /// is `last`: their evaluation at P, times P.
+    // The polynomial of the blocks at P, times P.
     pub(crate) fn eia1_blocks(self, p: u64, blocks: &[[u8; 8]], last: Option<u64>) -> u64 {
-        // SAFETY: `self` was made by `detect`, which found the
-        // instructions that the function is compiled for.
+        // SAFETY: `detect` found the instructions.
         unsafe { arch::eia1_blocks(p, blocks, last) }
     }
 }
 
-/// The carry-less product of two words, low word then high word, or `None`
-/// on a processor without the instruction.
+// The low word, then the high word.
 #[inline]
 pub(crate) fn carry_less_product(x: u64, y: u64) -> Option<(u64, u64)> {
     if !available() {
         return None;
     }
-    // SAFETY: the processor has the instructions that the function is
-    // compiled for, which `available` has just seen.
+    // SAFETY: `available` has just seen the instructions.
     Some(unsafe { arch::carry_less_product(x, y) })
 }
 
 #[cfg(test)]
 impl Snow3g {
-    /// Whether every field is zero, as wiping leaves them.
     pub(crate) fn is_wiped(&self) -> bool {
         (self.lfsr, self.at, self.r, self.ready, self.pending) == ([0; 32], 0, [0; 3], [0; 3], 0)
     }
@@ -776,7 +696,6 @@ impl Snow3g {
 
 #[cfg(test)]
 impl Zuc {
-    /// Whether every field is zero, as wiping leaves them.
     pub(crate) fn is_wiped(&self) -> bool {
         (self.lfsr, self.at, self.r) == ([0; 32], 0, [0; 2])
     }
@@ -793,8 +712,8 @@ mod tests {
     use crate::common::zuc::Zuc;
     use oxirush_utils::identity::Algorithm;
 
-    /// The vector generator of ZUC is wiped whole: its stages, where they start, and
-    /// R1 and R2.
+    // The vector generator of ZUC is wiped whole: its stages, where they start, and
+    // R1 and R2.
     #[test]
     fn the_vector_generator_of_zuc_is_zero_once_wiped() {
         let Some(mut zuc) = super::Zuc::new([0x1234_5678; 16]) else {
@@ -806,8 +725,8 @@ mod tests {
         assert_eq!((zuc.lfsr, zuc.at, zuc.r), ([0; 32], 0, [0; 2]));
     }
 
-    /// The vector generator of SNOW 3G is wiped whole: its stages, where they
-    /// start, R1 to R3, and the words that no call has taken yet.
+    // The vector generator of SNOW 3G is wiped whole: its stages, where they
+    // start, R1 to R3, and the words that no call has taken yet.
     #[test]
     fn the_vector_generator_of_snow_3g_is_zero_once_wiped() {
         let Some(mut snow3g) = super::Snow3g::new([0x1234_5678; 16]) else {
@@ -821,9 +740,9 @@ mod tests {
         assert_eq!((snow3g.ready, snow3g.pending), ([0; 3], 0));
     }
 
-    /// What wipes itself when it is dropped is zero after its drop: the
-    /// generators of SNOW 3G and ZUC, and the tag and the window of
-    /// 128-EIA3.
+    // What wipes itself when it is dropped is zero after its drop: the
+    // generators of SNOW 3G and ZUC, and the tag and the window of
+    // 128-EIA3.
     #[test]
     fn what_wipes_itself_is_zero_once_dropped() {
         crate::bounded(|| {
@@ -841,8 +760,8 @@ mod tests {
                 .collect();
             eia3.take(&keystream);
             assert!(!snow3g.is_wiped() && !zuc.is_wiped() && !eia3.is_wiped());
-            // SAFETY: each value is dropped once and only read after: its fields
-            // are integers, which its drop sets to zero and leaves in place.
+            // SAFETY: each value is dropped once and only read after. Its
+            // fields are integers, which its drop sets to zero.
             unsafe {
                 ManuallyDrop::drop(&mut snow3g);
                 ManuallyDrop::drop(&mut zuc);
@@ -854,16 +773,16 @@ mod tests {
         });
     }
 
-    /// The instructions are found where the vector paths are, and not where
-    /// `scalar` turns those off.
+    // The instructions are found where the vector paths are, and not where
+    // `scalar` turns those off.
     #[test]
     fn the_instructions_are_found_where_the_vector_paths_are() {
         assert_eq!(super::Instructions::detect().is_some(), available());
         assert!(scalar(|| super::Instructions::detect().is_none()));
     }
 
-    /// The instruction gives the carry-less product where the vector paths
-    /// are, and nothing where they are not.
+    // The instruction gives the carry-less product where the vector paths
+    // are, and nothing where they are not.
     #[test]
     fn the_instruction_gives_the_carry_less_product_where_the_vector_paths_are() {
         let (x, y) = (0x8000_0000_0000_0001, u64::MAX);
@@ -875,7 +794,7 @@ mod tests {
         assert_eq!(scalar(|| super::carry_less_product(x, y)), None);
     }
 
-    /// Numbers that look random, the same at every run.
+    // Numbers that look random, the same at every run.
     fn random(seed: u64) -> impl FnMut() -> u64 {
         let mut state = seed;
         move || {
@@ -890,9 +809,9 @@ mod tests {
         core::array::from_fn(|_| next() as u8)
     }
 
-    /// The tests below compare what the vector instructions give with what
-    /// the scalar code gives. On a processor without the instructions both
-    /// are the scalar code, and they say so.
+    // The tests below compare what the vector instructions give with what
+    // the scalar code gives. On a processor without the instructions both
+    // are the scalar code, and they say so.
     fn vector_path() -> bool {
         if !available() {
             eprintln!("this processor has no vector path: the scalar code is compared with itself");
@@ -900,9 +819,9 @@ mod tests {
         available()
     }
 
-    /// The words of both generators, taken in pieces of every length so
-    /// that SNOW 3G, which makes three at once, has words left over in
-    /// every way.
+    // The words of both generators, taken in pieces of every length so
+    // that SNOW 3G, which makes three at once, has words left over in
+    // every way.
     #[test]
     fn the_vector_generators_give_the_words_of_the_scalar_ones() {
         vector_path();
@@ -940,9 +859,9 @@ mod tests {
         }
     }
 
-    /// The six algorithms on both paths, on messages of every length up to
-    /// 300 octets and of some longer ones, in whole octets and at every
-    /// number of bits of the last octet.
+    // The six algorithms on both paths, on messages of every length up to
+    // 300 octets and of some longer ones, in whole octets and at every
+    // number of bits of the last octet.
     #[test]
     fn the_six_algorithms_give_the_same_on_both_paths() {
         crate::bounded(|| {
@@ -1013,8 +932,8 @@ mod tests {
         }
     }
 
-    /// The key expansion and the cipher of FIPS 197, Appendices A.1 and
-    /// C.1, and several keys side by side against the `aes` crate.
+    // The key expansion and the cipher of FIPS 197, Appendices A.1 and
+    // C.1, and several keys side by side against the `aes` crate.
     #[test]
     fn aes_on_the_instructions_is_that_of_fips_197() {
         use aes::Aes128Enc;
@@ -1056,8 +975,8 @@ mod tests {
         }
     }
 
-    /// `scalar` turns the vector paths off for its closure and for nothing
-    /// after it.
+    // `scalar` turns the vector paths off for its closure and for nothing
+    // after it.
     #[test]
     fn scalar_turns_the_vector_paths_off_for_its_closure_alone() {
         let before = available();

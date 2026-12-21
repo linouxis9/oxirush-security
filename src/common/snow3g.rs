@@ -15,32 +15,18 @@
    limitations under the License.
 */
 
-//! SNOW 3G stream cipher (ETSI/3GPP TS 35.215 / TS 35.216)
+//! SNOW 3G (TS 35.216): a 16-stage LFSR over GF(2^32) and an FSM of three
+//! registers with two S-boxes.
 //!
-//! A word-oriented stream cipher producing 32-bit keystream words.
-//! Uses a 16-stage LFSR over GF(2^32) and a 3-register FSM with two S-boxes.
-//!
-//! No memory access and no branch depends on the key or on the state, in
-//! either of two implementations of the generator.
-//!
-//! On an x86-64 or AArch64 processor with the AES and vector instructions,
-//! which is seen when the program runs, [`Snow3G`] clocks three times at
-//! once on those instructions: the module `simd` has that code.
-//!
-//! Elsewhere it is the scalar code of this module. S1 is one round of AES
-//! on a column, which the `aes` crate computes with a bitsliced routine
-//! when the processor has no AES instruction. The S-box SQ of S2 is read
-//! whole and narrowed down through masks. MULα and DIVα multiply by
-//! constants of GF(2^8), bit by bit of the constants.
-//!
-//! Compiled-code timing requires target-specific assessment.
+//! No memory access and no branch depends on the key or on the state. The
+//! module `simd` has the code for the AES and vector instructions of x86-64 and
+//! AArch64. Elsewhere this scalar code runs, whose S1 is a round of AES of the
+//! `aes` crate.
 
 use crate::common::ct::{Table, block_to_columns, columns_to_block};
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::common::simd;
 use crate::common::wipe;
-
-// ── SQ S-box used by S2 (TS 35.216) ───────────────────────────────────────────
 
 pub(crate) const SQ_OCTETS: [u8; 256] = [
     0x25, 0x24, 0x73, 0x67, 0xD7, 0xAE, 0x5C, 0x30, 0xA4, 0xEE, 0x6E, 0xCB, 0x7D, 0xB5, 0x82, 0xDB,
@@ -61,16 +47,13 @@ pub(crate) const SQ_OCTETS: [u8; 256] = [
     0x56, 0xE1, 0x77, 0xC9, 0x1E, 0x9E, 0x95, 0xA3, 0x90, 0x19, 0xA8, 0x6C, 0x09, 0xD0, 0xF0, 0x86,
 ];
 
-// ── GF(2^8) multiplication ─────────────────────────────────────────────────────
-
-/// MULx: multiply by x in GF(2^8) with reduction polynomial c, without a
-/// branch on the secret top bit.
+// Times x modulo `c`, without a branch on the secret top bit.
 #[inline]
 const fn mulx(v: u8, c: u8) -> u8 {
     (v << 1) ^ (c & 0u8.wrapping_sub(v >> 7))
 }
 
-/// MULxPOW: multiply by x^i in GF(2^8) with reduction polynomial c
+// Times x^i modulo `c`.
 const fn mulxpow(v: u8, i: u32, c: u8) -> u8 {
     let mut r = v;
     let mut step = 0;
@@ -81,13 +64,9 @@ const fn mulxpow(v: u8, i: u32, c: u8) -> u8 {
     r
 }
 
-/// SQ, laid out for a read that does not depend on the index.
 static SQ: Table = Table::new(&SQ_OCTETS);
 
-// ── LFSR feedback helpers ──────────────────────────────────────────────────────
-
-/// MULα as defined with MULxPOW (reduction polynomial 0xa9 for the outer
-/// field: x^8 + x^7 + x^5 + x^3 + 1).
+// MULα as TS 35.216 writes it.
 pub(crate) const fn mul_alpha_value(c: u8) -> u32 {
     ((mulxpow(c, 23, 0xa9) as u32) << 24)
         | ((mulxpow(c, 245, 0xa9) as u32) << 16)
@@ -95,7 +74,7 @@ pub(crate) const fn mul_alpha_value(c: u8) -> u32 {
         | (mulxpow(c, 239, 0xa9) as u32)
 }
 
-/// DIVα as defined with MULxPOW.
+// DIVα as TS 35.216 writes it.
 pub(crate) const fn div_alpha_value(c: u8) -> u32 {
     ((mulxpow(c, 16, 0xa9) as u32) << 24)
         | ((mulxpow(c, 39, 0xa9) as u32) << 16)
@@ -103,12 +82,9 @@ pub(crate) const fn div_alpha_value(c: u8) -> u32 {
         | (mulxpow(c, 64, 0xa9) as u32)
 }
 
-/// For each bit of the eight constants that MULα and DIVα multiply by, the
-/// octets of the two words whose constant has the bit: MULα in the low
-/// word, DIVα in the high one.
-///
-/// MULα(c) is c times four constants of GF(2^8), one in each octet, and so
-/// is DIVα(c). The constants are the octets of MULα(1) and DIVα(1).
+// MULα(c) is c times four constants of GF(2^8), one in each octet, and so is
+// DIVα(c). For each bit of the eight constants, the octets whose constant has
+// it: MULα in the low word, DIVα in the high one.
 const ALPHA_BITS: [u64; 8] = {
     let constants = (mul_alpha_value(1) as u64) | ((div_alpha_value(1) as u64) << 32);
     let mut bits = [0; 8];
@@ -120,38 +96,27 @@ const ALPHA_BITS: [u64; 8] = {
     bits
 };
 
-/// MULα of one octet and DIVα of another (TS 35.216): each multiplies its
-/// octet by α, or by its inverse, in the feedback polynomial of the LFSR.
-///
-/// The eight products go together, each in an octet of a word: the octets
-/// start as the multiplicand, are multiplied by x at each step, and are
-/// added where the constant has the bit of the step. Nothing is selected by
-/// a bit of the multiplicands.
+// MULα of one octet and DIVα of another.
+//
+// The eight products go together, each in an octet of a word. Nothing is
+// selected by a bit of the multiplicands.
 #[inline]
 fn mul_div_alpha(mul: u8, div: u8) -> (u32, u32) {
     let mut octets = (u64::from(mul) * 0x0101_0101) | ((u64::from(div) * 0x0101_0101) << 32);
     let mut products = 0;
     for bit in ALPHA_BITS {
         products ^= octets & bit;
-        // Times x: the low seven bits of each octet move up, and x^8 is
-        // x^7 + x^5 + x^3 + 1, which the top bit multiplies
+        // Times x: x^8 is x^7 + x^5 + x^3 + 1.
         octets = ((octets & 0x7f7f_7f7f_7f7f_7f7f) << 1)
             ^ (((octets >> 7) & 0x0101_0101_0101_0101) * 0xa9);
     }
     (products as u32, (products >> 32) as u32)
 }
 
-// ── 32-bit S-boxes ─────────────────────────────────────────────────────────────
-
-/// S1: the Rijndael S-box SR on each octet, then MixColumn over the field
-/// of AES (TS 35.216).
-///
-/// That is the round of AES on one column, without a key. With
-/// `w = w0 || w1 || w2 || w3`, SNOW 3G's matrix is that of AES on the
-/// column `(w3, w2, w1, w0)`, with the result in that order too. ShiftRows
-/// gathers in the first column the octets 0, 5, 10 and 15 of the state of
-/// AES: octet `i` of column `i`, which is octet `i` of `w` counted from the
-/// low one. `block` is that state.
+// S1: a round of AES on one column, without a key.
+//
+// ShiftRows gathers in the first column the octets 0, 5, 10 and 15 of the
+// state, so octet `i` of `w`, from the low one, goes to column `i`.
 #[inline]
 fn s1(w: u32, block: &mut [u8; 16]) -> u32 {
     *block = columns_to_block(core::array::from_fn(|column| w & (0xff << (8 * column))));
@@ -160,31 +125,24 @@ fn s1(w: u32, block: &mut [u8; 16]) -> u32 {
     block_to_columns(block)[0]
 }
 
-/// S2: the S-box SQ on each octet, then MixColumn over GF(2^8) with
-/// x^8 + x^6 + x^5 + x^3 + 1 (TS 35.216).
-///
-/// The four octets stay in one word. With r the word after SQ and 2r each
-/// of its octets multiplied by x, octet i of the result is
-/// 2 r[i] + 3 r[i - 1] + r[i + 1] + r[i + 2], the indices modulo four from
-/// the most significant octet: SNOW 3G's matrix [2,1,1,3; 3,2,1,1; 1,3,2,1;
-/// 1,1,3,2].
+// S2: the S-box SQ, then MixColumn over GF(2^8) with x^8 + x^6 + x^5 + x^3 + 1.
+//
+// Octet i of the result is 2 r[i] + 3 r[i - 1] + r[i + 1] + r[i + 2], from the
+// most significant octet, where r is the word after SQ.
 #[inline]
 fn s2(w: u32) -> u32 {
     let r = u32::from_be_bytes(SQ.get4(w.to_be_bytes()));
-    // Each octet times x: the low seven bits move up, and x^8 is
-    // x^6 + x^5 + x^3 + 1, which the top bit of the octet multiplies
+    // Times x: x^8 is x^6 + x^5 + x^3 + 1.
     let doubled = ((r & 0x7f7f_7f7f) << 1) ^ (((r >> 7) & 0x0101_0101) * 0x69);
     doubled ^ (doubled ^ r).rotate_right(8) ^ r.rotate_left(8) ^ r.rotate_left(16)
 }
 
-// ── SNOW 3G state ──────────────────────────────────────────────────────────────
-
-/// SNOW 3G keystream generator: the LFSR and the FSM registers, initialized
-/// with a key and an IV. The state is wiped on drop.
+/// The keystream generator of SNOW 3G (TS 35.216).
+///
+/// It is wiped when it is dropped.
 pub struct Snow3G(Generator);
 
-/// The generator on the vector instructions of the processor when it has
-/// them, and the scalar one otherwise. They give the same words.
+// Both give the same words.
 enum Generator {
     Scalar(Scalar),
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -210,8 +168,7 @@ impl Drop for Snow3G {
 impl zeroize::ZeroizeOnDrop for Snow3G {}
 
 impl Snow3G {
-    /// The generator of the words of a key and an IV, for the algorithms
-    /// of the crate, which wipe what they leave once and not at each step.
+    // For the algorithms of the crate, which clear the stack once at their end.
     pub(crate) fn start(mut k: [u32; 4], iv: [u32; 4]) -> Self {
         let mut stages = load(&k, &iv);
         zeroize::Zeroize::zeroize(&mut k);
@@ -225,10 +182,11 @@ impl Snow3G {
         Self(Generator::Scalar(scalar))
     }
 
-    /// The generator of a 128-bit key and IV.
+    /// Creates a generator from a 128-bit key and IV, each four big-endian
+    /// words.
     ///
-    /// The key and IV are four consecutive big-endian words, as in the
-    /// SNOW 3G core specification. EEA1/EIA1 mode code handles its own key mapping.
+    /// This is the generator alone: 128-NEA1 and 128-NIA1 order the words of
+    /// the key in another way, and build the IV from the COUNT and the BEARER.
     pub fn new(key: &[u8; 16], iv: &[u8; 16]) -> Self {
         wipe::message(|| {
             let (key, _) = key.as_chunks::<4>();
@@ -249,7 +207,7 @@ impl Snow3G {
         })
     }
 
-    /// The next keystream word.
+    /// Returns the next keystream word.
     pub fn next_word(&mut self) -> u32 {
         wipe::words(|| {
             let mut word = [0];
@@ -258,12 +216,12 @@ impl Snow3G {
         })
     }
 
-    /// Fill `words` with the next keystream words.
+    /// Fills `words` with the next keystream words.
     pub fn fill(&mut self, words: &mut [u32]) {
         wipe::words(|| self.words(words));
     }
 
-    /// [`fill`](Self::fill), for the algorithms of the crate.
+    // For the algorithms of the crate, which clear the stack once at their end.
     pub(crate) fn words(&mut self, words: &mut [u32]) {
         match &mut self.0 {
             Generator::Scalar(scalar) => scalar.fill(words),
@@ -273,7 +231,7 @@ impl Snow3G {
     }
 }
 
-/// The sixteen stages of the LFSR that a key and an IV give (TS 35.216).
+// The sixteen stages of the LFSR from a key and an IV.
 pub(crate) fn load(k: &[u32; 4], iv: &[u32; 4]) -> [u32; 16] {
     let n = |word: u32| word ^ 0xFFFF_FFFF;
     [
@@ -296,20 +254,15 @@ pub(crate) fn load(k: &[u32; 4], iv: &[u32; 4]) -> [u32; 16] {
     ]
 }
 
-/// The generator in scalar code: the reference of the vector one, and what
-/// runs where the processor has no instruction for it.
 struct Scalar {
-    /// The sixteen stages, in a ring: stage `i` is at `head + i` modulo 16.
+    // A ring: stage `i` is at `head + i` modulo 16.
     lfsr: [u32; 16],
-    /// Where stage 0 is. A clock writes the new stage 15 over it and moves
-    /// it by one, in place of moving fifteen stages.
     head: usize,
     r1: u32,
     r2: u32,
     r3: u32,
     started: bool,
-    /// The AES state that S1 works in. It is part of the generator so that
-    /// it is wiped with it, and not at every clock.
+    // The AES state of S1. It is here to be wiped once, not at every clock.
     block: [u8; 16],
 }
 
@@ -326,8 +279,7 @@ impl zeroize::Zeroize for Scalar {
 }
 
 impl Scalar {
-    /// The generator from the stages that [`load`] gives, after the 32
-    /// clocks of the initialization.
+    // `lfsr` is what [`load`] gives. Runs the 32 clocks of the initialization.
     fn new(lfsr: [u32; 16]) -> Self {
         let mut s = Self {
             lfsr,
@@ -345,10 +297,9 @@ impl Scalar {
         s
     }
 
-    /// The next keystream word.
     fn next_word(&mut self) -> u32 {
         if !self.started {
-            // TS 35.216 discards one word after initialization, once per state.
+            // The first word after the initialization is discarded.
             let _ = self.clock_fsm();
             self.clock_lfsr_keystream();
             self.started = true;
@@ -358,28 +309,25 @@ impl Scalar {
         word
     }
 
-    /// Fill `words` with the next keystream words.
     fn fill(&mut self, words: &mut [u32]) {
         for word in words {
             *word = self.next_word();
         }
     }
 
-    /// Stage `index` of the LFSR, s0 to s15.
     #[inline]
     fn stage(&self, index: usize) -> u32 {
         self.lfsr[(self.head + index) & 15]
     }
 
-    /// Shift the LFSR by one stage: `v` is the new s15.
+    // `v` is the new s15.
     #[inline]
     fn shift(&mut self, v: u32) {
         self.lfsr[self.head] = v;
         self.head = (self.head + 1) & 15;
     }
 
-    /// The feedback of the LFSR without the FSM word:
-    /// α s0 + s2 + α^-1 s11.
+    // α s0 + s2 + α^-1 s11.
     #[inline]
     fn feedback(&self) -> u32 {
         let (s0, s11) = (self.stage(0), self.stage(11));
@@ -387,7 +335,7 @@ impl Scalar {
         (s0 << 8) ^ mul_alpha ^ self.stage(2) ^ (s11 >> 8) ^ div_alpha
     }
 
-    /// Clock the FSM, return F.
+    // Returns F.
     #[inline]
     fn clock_fsm(&mut self) -> u32 {
         let f = (self.stage(15).wrapping_add(self.r1)) ^ self.r2;
@@ -398,14 +346,12 @@ impl Scalar {
         f
     }
 
-    /// LFSR clock during initialization (feedback includes FSM output F).
     #[inline]
     fn clock_lfsr_init(&mut self, f: u32) {
         let v = self.feedback() ^ f;
         self.shift(v);
     }
 
-    /// LFSR clock during keystream generation (no FSM feedback).
     #[inline]
     fn clock_lfsr_keystream(&mut self) {
         let v = self.feedback();
@@ -415,7 +361,6 @@ impl Scalar {
 
 #[cfg(test)]
 impl Snow3G {
-    /// Whether every field of the generator, scalar or vector, is zero.
     pub(crate) fn is_wiped(&self) -> bool {
         match &self.0 {
             Generator::Scalar(scalar) => {
@@ -457,8 +402,6 @@ mod tests {
         zeroize::Zeroize::zeroize(&mut snow3g);
         assert!(snow3g.is_wiped());
     }
-
-    // ── AES S-box (SR) used by S1 ──────────────────────────────────────────────────
 
     const SR: [u8; 256] = [
         0x63, 0x7C, 0x77, 0x7B, 0xF2, 0x6B, 0x6F, 0xC5, 0x30, 0x01, 0x67, 0x2B, 0xFE, 0xD7, 0xAB,
@@ -604,8 +547,6 @@ mod tests {
         assert_ne!(ks1, ks2);
     }
 
-    // ── free5gc snow3g test vectors (direct u32 format) ────────────────────────
-
     #[test]
     fn test_snow3g_free5gc_tc1() {
         // From free5gc snow3g_test.go TestCase1
@@ -628,8 +569,6 @@ mod tests {
         assert_eq!(ks[0], 0xeff8a342, "free5gc TC2: z[0] mismatch");
         assert_eq!(ks[1], 0xf751480f, "free5gc TC2: z[1] mismatch");
     }
-
-    // ── free5gc snow3g test vectors (TC3 and TC4) ───────────────────────────────
 
     #[test]
     fn test_snow3g_free5gc_tc3() {
@@ -654,19 +593,7 @@ mod tests {
         assert_eq!(ks[2], 0xeb7eaae3, "free5gc TC4: z[2] mismatch");
     }
 
-    // ── NEA1 TC1 keystream check ────────────────────────────────────────────────
-    // The NEA1 TC1 uses key=2bd6459f... count=0x72a4f20f bearer=0x0c dir=1.
-    // The SNOW 3G IV (in u32 words) is:
-    //   IV[0] = (bearer<<27)|(dir<<26) = (0x0c<<27)|(1<<26) = 0x64000000|0x04000000 = 0x64000000
-    //   Wait: bearer=0x0c=12d, 12<<27=0x60000000; dir=1, 1<<26=0x04000000 → 0x64000000
-    //   IV[1] = COUNT = 0x72a4f20f
-    //   IV[2] = IV[0] = 0x64000000
-    //   IV[3] = IV[1] = 0x72a4f20f
-    // Key is byte-reversed: k[0]=key[12..16], k[1]=key[8..12], k[2]=key[4..8], k[3]=key[0..4]
-    //   key = 2b d6 45 9f | 82 c5 b3 00 | 95 2c 49 10 | 48 81 ff 48
-    //   k[0] = 0x4881ff48, k[1] = 0x952c4910, k[2] = 0x82c5b300, k[3] = 0x2bd6459f
-    // The NEA1 test verifies encrypt→decrypt roundtrip as well as known outputs.
-    // This test verifies the underlying SNOW 3G keystream for that configuration.
+    // The keystream under the first test of 128-NEA1.
     #[test]
     fn test_snow3g_nea1_tc1_keystream() {
         let k = [0x4881ff48u32, 0x952c4910, 0x82c5b300, 0x2bd6459f];
@@ -676,12 +603,7 @@ mod tests {
         snow.fill(&mut ks);
         // Keystream must be non-zero
         assert!(ks.iter().any(|&w| w != 0));
-        // XOR plaintext[0..4] with ks[0] should give ciphertext[0..4]:
-        // plaintext: 7e c6 12 72 → 0x7ec61272
-        // ciphertext: 8c eb a6 29 → 0x8ceba629
-        // XOR: 0x7ec61272 ^ 0x8ceba629 = f22db45b  ← that's ks[0] big-endian
-        // But NEA1 uses big-endian byte order within each word:
-        // ks_byte[i] = (ks[i/4] >> (24 - (i%4)*8)) as u8
+        // The plaintext and the ciphertext of the test give the first word.
         let ks0_be = ks[0].to_be_bytes();
         let pt = [0x7eu8, 0xc6, 0x12, 0x72];
         let ct = [0x8cu8, 0xeb, 0xa6, 0x29];

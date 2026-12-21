@@ -15,25 +15,20 @@
    limitations under the License.
 */
 
-//! The time of the algorithms, the key derivations and SUCI, and their CPU
-//! profile.
+//! The algorithms, the key derivations and SUCI.
 //!
 //! ```sh
 //! cargo bench --bench algorithms                      # every case
-//! cargo bench --bench algorithms -- cipher/128-EEA1   # those whose name has it
+//! cargo bench --bench algorithms -- cipher/128-EEA1   # one group
 //! cargo bench --bench algorithms -- --profile-time 10 cipher/128-EEA1/1500
 //! go tool pprof -top target/criterion/cipher/128-EEA1/1500/profile/profile.pb
 //! ```
 //!
-//! A benchmark is `group/algorithm/octets`: one call on a message of that
-//! many octets, a short NAS message (64) or one that fills an IP packet
-//! (1500). `cipher` and `mac` are the functions that take a key, and
-//! `cipher-context` and `mac-context` the keyed contexts, which have the
-//! round keys of AES and the subkeys of CMAC from one message to the next. With `--profile-time`, criterion runs the benchmark for that many
-//! seconds under pprof, which samples the program a thousand times a second
-//! and writes `profile.pb`, a profile that `go tool pprof` reads (`-top`,
-//! `-list REGEX`, `-peek REGEX`). With `PROFILE=flamegraph` in the
-//! environment it writes `flamegraph.svg` instead.
+//! A benchmark is `group/algorithm/octets`. `cipher` and `mac` start from a
+//! key, `cipher-context` and `mac-context` from a context.
+//!
+//! With `--profile-time`, criterion writes `profile.pb`, or `flamegraph.svg`
+//! with `PROFILE=flamegraph`.
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group};
 use oxirush_security::identity::Algorithm;

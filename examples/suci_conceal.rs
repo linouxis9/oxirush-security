@@ -15,13 +15,8 @@
    limitations under the License.
 */
 
-//! Demonstrate SUCI concealment per TS 33.501 Annex C.
-//!
-//! Shows:
-//! - the null scheme, which leaves the MSIN in clear;
-//! - Profile A (X25519 ECIES) for an IMSI, as a mobile identity of NAS;
-//! - Profile B (secp256r1 ECIES) for a network specific identifier, in the
-//!   NAI format.
+//! Conceals a SUPI and reads it back, with the null scheme, Profile A and
+//! Profile B.
 
 use oxirush_security::identity::{NaiSuci, Plmn, RoutingIndicator, Suci, Supi};
 use oxirush_security::nas_5gs::{
@@ -33,21 +28,20 @@ fn main() -> Result<(), SuciError> {
     let plmn = Plmn::new("208", "93").expect("an MCC and an MNC");
     let msin = "0000000001";
     println!("IMSI: {} {} {msin}", plmn.mcc(), plmn.mnc());
-    // The routing indicator of a USIM that has none
+    // For a USIM without a routing indicator.
     let routing = RoutingIndicator::default();
 
-    // ── Null scheme ──────────────────────────────────────────────────────
+    // The null scheme conceals nothing.
     let suci = conceal_imsi(plmn, msin, routing, Protection::Null)?;
     println!("\n--- Null scheme ---\n{suci}");
     println!("mobile identity: {}", hex::encode(suci.to_nas_octets()?));
     println!("(the MSIN is in clear)");
 
-    // ── Profile A (X25519) ───────────────────────────────────────────────
+    // Profile A, for an IMSI in a NAS message.
     println!("\n--- Profile A (X25519 ECIES) ---");
 
-    // A key pair of the home network, which an operator provisions: the
-    // private key stays in its SIDF, and the UEs have the public key with
-    // its identifier
+    // The home network keeps the private key. The UEs have the public key and
+    // its identifier.
     let mut seed = [0u8; 32];
     getrandom::fill(&mut seed).expect("the system random number generator");
     let private_a = HomeNetworkPrivateKey::profile_a(&seed);
@@ -57,20 +51,20 @@ fn main() -> Result<(), SuciError> {
         hex::encode(public_a.to_octets())
     );
 
-    // UE: conceal the MSIN
+    // UE: conceal the IMSI.
     let protection = Protection::Ecies {
         key_id: 1,
         key: &public_a,
     };
     let suci = conceal_imsi(plmn, msin, routing, protection)?;
     if let Suci::Imsi(concealed) = &suci {
-        // The ephemeral public key, the ciphered MSIN and the MAC tag
+        // The ephemeral public key, the ciphered MSIN and the MAC tag.
         let output = concealed.concealed_output().unwrap_or_default();
         println!("scheme output: {}", hex::encode(output));
     }
     let identity = suci.to_nas_octets()?;
 
-    // SIDF: read the mobile identity, choose the key, de-conceal
+    // Home network: read the SUCI and get the SUPI back.
     let (received, _) = Suci::from_nas_octets_tolerant(&identity)?;
     println!(
         "received: {:?}, key {}, routing indicator {}",
@@ -82,13 +76,13 @@ fn main() -> Result<(), SuciError> {
     println!("SUPI: {supi}");
     assert_eq!(supi.identity(), "208930000000001");
 
-    // ── Profile B, a network specific identifier ─────────────────────────
+    // Profile B, for a username and a realm.
     println!("\n--- Profile B (secp256r1 ECIES), NAI format ---");
     getrandom::fill(&mut seed).expect("the system random number generator");
     let private_b = HomeNetworkPrivateKey::profile_b(&seed)?;
     let public_b = private_b.public_key();
 
-    // UE: the username is concealed, and the realm is not
+    // UE: only the username is concealed.
     let supi = Supi::network_specific("sensor-17@example.net").expect("a NAI");
     let protection = Protection::Ecies {
         key_id: 2,
@@ -99,7 +93,7 @@ fn main() -> Result<(), SuciError> {
         .to_string();
     println!("{nai}");
 
-    // SIDF: a key of the other profile is refused, and its own de-conceals
+    // Home network: a key of the other profile is refused.
     let received = Suci::Nai(NaiSuci::parse(&nai)?);
     println!(
         "with the key of Profile A: {:?}",

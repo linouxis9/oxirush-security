@@ -17,37 +17,30 @@
 
 //! Which code the algorithms run on this processor.
 //!
-//! The crate has scalar code for every target, and for x86-64 and AArch64
-//! code on the vector, AES and carry-less multiplication instructions,
-//! which it uses when the processor has them. [`implementation`] says which
-//! runs, so that a program can log it and a test can require it.
-//!
-//! The processor is asked when the program first calls an algorithm, and
-//! without the standard library: by CPUID on x86-64, and through the
-//! auxiliary vector of Linux and Android on AArch64, while every AArch64
-//! processor of Apple has the instructions. On another AArch64 system the
-//! standard library asks, with the `std` feature. On a target without an
-//! operating system, and on such a system without `std`, the vector code
-//! runs when the build enables its instructions (`-C target-feature`,
-//! `-C target-cpu`). The values are the same in every case.
+//! The processor is asked at the first call: by CPUID on x86-64, and through
+//! the auxiliary vector of Linux and Android on AArch64. Every AArch64
+//! processor of Apple has the instructions. On another AArch64 system, only the
+//! `std` feature can ask. Without an answer, the features of the build decide.
 
 use core::fmt;
 
 /// The code that the algorithms run on this processor.
+///
+/// Every variant gives the same values. They differ in speed only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Implementation {
-    /// Scalar code for SNOW 3G and ZUC, and the `aes` crate for AES. A
-    /// batch is its messages one after the other.
+    /// Scalar code for SNOW 3G and ZUC, and the `aes` crate for AES.
+    ///
+    /// A batch runs its messages one after the other.
     Scalar,
-    /// SNOW 3G, ZUC and AES on the vector, AES and carry-less
-    /// multiplication instructions of 128 bits: SSSE3, SSE4.1, AES-NI and
-    /// PCLMULQDQ on x86-64, NEON and AES on AArch64. In a batch, four
-    /// SNOW 3G or ZUC generators, eight CBC-MAC chains and the MILENAGE of
-    /// eight subscribers run side by side.
+    /// Vector, AES and carry-less multiplication instructions of 128 bits.
+    ///
+    /// On x86-64, these are SSSE3, SSE4.1, AES-NI and PCLMULQDQ. On AArch64,
+    /// NEON and AES. A batch runs up to eight messages side by side.
     Vector128,
-    /// [`Vector128`](Self::Vector128), and in a batch of more than four
-    /// messages eight SNOW 3G or ZUC generators side by side, on AVX2.
+    /// [`Vector128`](Self::Vector128), with AVX2 for the SNOW 3G and ZUC
+    /// messages of a batch.
     Vector256,
 }
 
@@ -65,7 +58,9 @@ impl fmt::Display for Implementation {
     }
 }
 
-/// The code that the algorithms run on this processor.
+/// Returns the code that the algorithms run on this processor.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::implementation;

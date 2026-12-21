@@ -15,25 +15,8 @@
    limitations under the License.
 */
 
-//! The vector code of AArch64 on an emulated processor.
-//!
-//! The guest program is the crate built for a bare AArch64 processor with
-//! NEON and the AES instructions enabled, and the workload of
-//! `workload.rs`. Unicorn runs it on its `max` processor. For each case
-//! of the workload the host calls the guest twice, for the vector code and
-//! for the scalar code, and computes the case itself on the processor that
-//! it runs on. The three numbers must be equal; the case of the known
-//! answers must give zero, and the guest must say that its vector code is
-//! the one that runs.
-//!
-//! The host then looks at what the operations of `leftovers.rs` leave on
-//! the emulated processor: it paints the stack of the guest, runs an
-//! operation, and reads the stack and the registers when it has returned.
-//! Each operation runs without the clearing that follows its work, to
-//! measure how deep the work goes below where the clearing starts, which
-//! may be three quarters of what is cleared at most, and then as a
-//! program has it. Nothing of its keys may be found then, the areas that
-//! the crate cleared are zero, and the vector registers are zero.
+//! Runs the AArch64 code of the crate on an emulated processor. See
+//! `../README.md`.
 //!
 //! usage: oxirush-security-emulated-host <guest ELF file>
 

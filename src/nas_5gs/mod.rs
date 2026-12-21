@@ -15,13 +15,11 @@
    limitations under the License.
 */
 
-//! 5GS: the keys of TS 33.501 and their derivations, NAS integrity and
-//! ciphering, the SUPI, the SUCI and the 5G-GUTI.
+//! 5GS: key derivation (TS 33.501), NAS protection, SUCI and identities.
 //!
-//! The algorithms, their inputs and what else EPS has too are at the
-//! [crate root](crate). Nothing here has the name of an item of
-//! [`nas_eps`](crate::nas_eps) by accident: a key of one system does not
-//! compile where the other's is expected.
+//! What 5GS shares with EPS is at the [crate root](crate). Keys that differ
+//! between the two systems have different types here and in
+//! [`nas_eps`](crate::nas_eps), so the compiler stops a mix-up.
 
 mod kdf;
 mod keys;

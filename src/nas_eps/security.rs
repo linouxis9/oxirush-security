@@ -15,8 +15,7 @@
    limitations under the License.
 */
 
-//! EPS NAS integrity and ciphering (TS 33.401 §8.1 and §8.2): the
-//! algorithms with BEARER 0 and a 24-bit NAS COUNT.
+//! The integrity and the ciphering of EPS NAS messages.
 
 use super::keys::{KNasEnc, KNasInt};
 use crate::common::error::SecurityError;
@@ -25,10 +24,15 @@ use crate::common::nea::nea_cipher;
 use crate::common::nia::{nia_mac, nia_mac_bits};
 use oxirush_utils::identity::Algorithm;
 
-/// Compute the MAC of an EPS NAS message, with BEARER 0.
+/// Computes the MAC of an EPS NAS message.
 ///
-/// `message` is what the MAC covers: the sequence number octet, then the
-/// NAS message, ciphered when it is to be.
+/// `message` is the sequence number octet, then the NAS message. If the message
+/// is ciphered, cipher it first.
+///
+/// If you keep the key between messages, use an
+/// [`IntegrityContext`](crate::IntegrityContext).
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::Algorithm;
@@ -63,7 +67,12 @@ pub fn nas_mac(
     )
 }
 
-/// Cipher or decipher an EPS NAS message in place, with BEARER 0.
+/// Ciphers or deciphers an EPS NAS message in place.
+///
+/// If you keep the key between messages, use a
+/// [`CipheringContext`](crate::CipheringContext).
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::Algorithm;
@@ -91,22 +100,21 @@ pub fn nas_cipher(
     nea_cipher(key, count.get(), Bearer::ZERO, direction, data, algorithm);
 }
 
-/// Compute UL_NAS_MAC and XDL_NAS_MAC for RRC connection re-establishment
-/// with the control plane CIoT EPS optimisation (TS 33.401 §7.4.4).
+/// Computes UL_NAS_MAC and XDL_NAS_MAC of an RRC connection re-establishment,
+/// in this order (TS 33.401 §7.4.4).
 ///
-/// The NAS-MAC uses KNASint, the uplink NAS COUNT of the next uplink
-/// message, DIRECTION 0, and the 28-bit target Cell-ID as the message. The
-/// first 16 bits are UL_NAS_MAC and the last 16 bits XDL_NAS_MAC. The UE
-/// then increments its uplink NAS COUNT as if it had sent a message.
+/// - `target_cell_id` is the 28-bit E-UTRAN Cell Identifier.
+/// - The NAS COUNT is that of the next uplink message. The UE must then
+///   increment it.
 ///
-/// TS 33.401 §7.4.4 names the target Cell-ID as the protected message
-/// without giving its encoding. The target eNB passes it to the MME as the
-/// 28-bit E-UTRAN Cell Identifier (TS 36.413 §9.2.1.38), so this function
-/// left aligns the value in four octets and inputs only those 28 bits to
-/// the selected 128-EIA algorithm. That reading is this crate's: no test
-/// data or other implementation exists to check it against.
+/// The specification does not say how the cell identity is encoded. This
+/// function takes its 28 bits, high bit first. No test data exists to check
+/// this.
 ///
-/// A `target_cell_id` above 28 bits is [`SecurityError::OutOfRange`].
+/// # Errors
+///
+/// [`OutOfRange`](SecurityError::OutOfRange) if `target_cell_id` has more than
+/// 28 bits.
 pub fn re_establishment_nas_mac(
     key: &KNasInt,
     ul_count: NasCount,
@@ -133,16 +141,17 @@ pub fn re_establishment_nas_mac(
     Ok(((mac >> 16) as u16, mac as u16))
 }
 
-/// Compute the short MAC of a SERVICE REQUEST: the two least significant
-/// octets of the MAC over its first two octets (TS 24.301 §9.9.3.28).
+/// Computes the short MAC of a SERVICE REQUEST (TS 24.301 §9.9.3.28).
 ///
-/// `first_octet` is that of the message: 0xC7, security header type 12 with
-/// the protocol discriminator of EMM, which a sender writes, or 0xD7, 0xE7
-/// or 0xF7, which TS 24.301 §9.3.1 reads as a SERVICE REQUEST too.
-/// `ksi_and_sequence_number` is the second octet: the 3-bit KSI and the
-/// 5-bit NAS sequence number.
+/// - `first_octet` is the first octet of the message: 0xC7 when you send one. A
+///   received one can also be 0xD7, 0xE7 or 0xF7.
+/// - `ksi_and_sequence_number` is the second octet: the KSI in the high 3 bits,
+///   the sequence number in the low 5 bits.
 ///
-/// Another `first_octet` is [`SecurityError::InvalidParameter`].
+/// # Errors
+///
+/// [`InvalidParameter`](SecurityError::InvalidParameter) if `first_octet` has
+/// another value.
 pub fn service_request_short_mac(
     key: &KNasInt,
     count: NasCount,

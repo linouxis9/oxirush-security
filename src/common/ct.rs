@@ -15,29 +15,25 @@
    limitations under the License.
 */
 
-//! Arithmetic whose memory accesses and branches do not depend on its
-//! operands, and a comparison whose time does not depend on the contents.
+//! Arithmetic and a comparison in constant time.
 //!
-//! The S-boxes and the field multiplications of SNOW 3G and ZUC take
-//! secret values. Nothing here indexes memory or branches on one: a table
-//! is read whole and narrowed down through masks, a small table is a word
-//! that is shifted, a linear map and a carry-less product are sums of
-//! masked or multiplied words. A shift by a secret amount and a
-//! multiplication of secret words remain, which processors with a barrel
-//! shifter and a constant-time multiplier, the common ones, run in a time
-//! that does not depend on their operands.
+//! Nothing here indexes memory or branches on a secret: a table is read whole
+//! and narrowed down through masks. Shifts by a secret amount and
+//! multiplications of secret words remain. They take constant time on a
+//! processor with a barrel shifter and a constant-time multiplier.
 
 use subtle::ConstantTimeEq;
 
-/// Whether two octet strings are equal, in a time that depends on their
-/// lengths and not on where they differ.
+/// Returns `true` if two octet strings are equal, without telling where they
+/// differ.
 ///
-/// For a value derived from a key that is compared with the one a peer
-/// sent: RES* with XRES*, HRES* with HXRES*, a SoR or UPU MAC with the
-/// expected one. `==` on slices returns at the first octet that differs,
-/// and the time it took tells the peer how much of a guess was right.
-/// Strings of different lengths are unequal, which is found at once: the
-/// lengths are not secret. The comparison is that of the `subtle` crate.
+/// Use it to compare a value derived from a key, such as a MAC or RES\*, with
+/// the one that a peer sent. `==` returns at the first difference, and its time
+/// tells the peer how much of a guess was right.
+///
+/// Strings of different lengths are unequal, which is found at once.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::constant_time_eq;
@@ -50,23 +46,19 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     crate::common::wipe::words(|| a.ct_eq(b).into())
 }
 
-/// A word of all ones when the low bit of `bit` is one, of zeros when it is
-/// zero, for a selection that depends on a secret bit.
-///
-/// The compiler is not told that the word is one of the two. Where it knows
-/// it, it may turn the masked sum that follows into a conditional move or
-/// into a conditional jump: it does so on x86-64 for a sum over constants,
-/// and a jump on a secret bit takes a time that depends on it.
+// All ones if the low bit of `bit` is one, and zero otherwise.
+//
+// The value goes through a barrier: a compiler that knows the word is one of
+// the two may turn the masked sum that follows into a jump on the secret bit.
 #[inline(always)]
 pub(crate) fn mask64(bit: u64) -> u64 {
     core::hint::black_box(bit & 1).wrapping_neg()
 }
 
-/// A table of 256 octets, kept as 32 words of eight for [`Table::get4`].
+// 256 octets, as 32 words of eight.
 pub(crate) struct Table([u64; 32]);
 
 impl Table {
-    /// The table of these octets.
     pub(crate) const fn new(octets: &[u8; 256]) -> Self {
         let mut rows = [0u64; 32];
         let mut index = 0;
@@ -77,20 +69,16 @@ impl Table {
         Self(rows)
     }
 
-    /// The octets of the table at four indices, by narrowing the whole
-    /// table down for each.
-    ///
-    /// Each of the five high bits of an index keeps one half of what is
-    /// left, through a mask that is all ones or all zeros: sixteen words,
-    /// then eight, four, two and one. The three low bits then shift the
-    /// octet out of that word. Every word of the table is read whatever the
-    /// index.
+    // The octets at four indices. Every word of the table is read.
+    //
+    // Each of the five high bits of an index keeps one half of what is left.
+    // The three low bits shift the octet out of the last word.
     #[inline]
     pub(crate) fn get4(&self, indices: [u8; 4]) -> [u8; 4] {
         let rows = &self.0;
         let bit = |k: usize, n: u8| mask64(u64::from(indices[k] >> n));
 
-        // Two words at a time, which a compiler keeps in one vector
+        // Two words at a time, which a compiler keeps in one vector.
         let select = |mask: u64, low: [u64; 2], high: [u64; 2]| {
             [
                 low[0] ^ ((low[0] ^ high[0]) & mask),
@@ -116,8 +104,7 @@ impl Table {
     }
 }
 
-/// The sixteen octets of four words, each with its low octet first: the
-/// state of AES whose column `i` is word `i`.
+// The low octet of each word is first.
 #[inline]
 pub(crate) fn columns_to_block(columns: [u32; 4]) -> [u8; 16] {
     let mut block = [0; 16];
@@ -127,15 +114,13 @@ pub(crate) fn columns_to_block(columns: [u32; 4]) -> [u8; 16] {
     block
 }
 
-/// The four words of sixteen octets, the reverse of [`columns_to_block`].
 #[inline]
 pub(crate) fn block_to_columns(block: &[u8; 16]) -> [u32; 4] {
     let (octets, _) = block.as_chunks::<4>();
     core::array::from_fn(|column| u32::from_le_bytes(octets[column]))
 }
 
-/// A table of sixteen four-bit values in one word, the value of `index`
-/// at bits `4 * index`.
+// Sixteen four-bit values in one word: `index` at bits `4 * index`.
 pub(crate) const fn nibbles(values: [u8; 16]) -> u64 {
     let mut word = 0;
     let mut index = 0;
@@ -146,19 +131,14 @@ pub(crate) const fn nibbles(values: [u8; 16]) -> u64 {
     word
 }
 
-/// The value of `index`, 0 to 15, in a table of [`nibbles`]: the word is
-/// shifted, and no memory is read.
+// The value at `index`, 0 to 15. The word is shifted, and no memory is read.
 #[inline]
 pub(crate) fn nibble(table: u64, index: u8) -> u8 {
     ((table >> (4 * (index & 0x0f))) & 0x0f) as u8
 }
 
-/// Apply a GF(2)-linear map to each of the four octets of `x`: `columns[i]`
-/// is the image of the octet that has bit `i` alone.
-///
-/// Bit `i` of every octet is isolated as a word of zeros and ones, and its
-/// product with the column, which is below 256, puts the column in the
-/// octets that had the bit, with no carry from one octet to the next.
+// Applies a GF(2)-linear map to each octet of `x`. `columns[i]` is the image of
+// bit `i`.
 #[inline]
 pub(crate) fn linear_map(x: u32, columns: &[u8; 8]) -> u32 {
     let mut image = 0;
@@ -168,9 +148,7 @@ pub(crate) fn linear_map(x: u32, columns: &[u8; 8]) -> u32 {
     image
 }
 
-/// The low 64 bits of the carry-less product of `x` and `y`, the product
-/// of two polynomials over GF(2): one instruction of the processor when it
-/// has it, and [`clmul64_scalar`] otherwise.
+// The low 64 bits of the carry-less product.
 #[inline]
 pub(crate) fn clmul64(x: u64, y: u64) -> u64 {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -180,16 +158,11 @@ pub(crate) fn clmul64(x: u64, y: u64) -> u64 {
     clmul64_scalar(x, y)
 }
 
-/// [`clmul64`] without an instruction of the processor for it.
-///
-/// Each operand is cut into four words that keep one bit in four. The
-/// integer product of two of them adds up to sixteen ones at a position.
-/// Their sum spills into the three clear bits above it, and the sixteenth
-/// one, which only the highest position can have, carries out of the word:
-/// the bit that stays at the position is the bit of the carry-less
-/// product. The sixteen products are sorted by the position of their bits
-/// modulo four. This is the multiplication of BearSSL's constant-time
-/// GHASH.
+// The constant-time multiplication of BearSSL's GHASH.
+//
+// Each operand is cut into four words that keep one bit in four. An integer
+// product of two of them adds up to sixteen ones at a position, whose carries
+// go to the three clear bits above it.
 #[inline]
 fn clmul64_scalar(x: u64, y: u64) -> u64 {
     const EVERY_FOURTH: u64 = 0x1111_1111_1111_1111;
@@ -206,16 +179,15 @@ fn clmul64_scalar(x: u64, y: u64) -> u64 {
     product
 }
 
-/// The carry-less product of `x` and `y` in two words, low then high.
+// The carry-less product, low word then high.
 #[inline]
 pub(crate) fn clmul128(x: u64, y: u64) -> (u64, u64) {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     if let Some(product) = crate::common::simd::carry_less_product(x, y) {
         return product;
     }
-    // The product of the reversed operands is the reversed product, which
-    // has 127 bits: its low word, reversed and moved by one, is the high
-    // word of the product.
+    // The product of the reversed operands is the reversed product, of 127
+    // bits.
     let high = clmul64_scalar(x.reverse_bits(), y.reverse_bits()).reverse_bits() >> 1;
     (clmul64_scalar(x, y), high)
 }

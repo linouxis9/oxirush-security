@@ -15,19 +15,15 @@
    limitations under the License.
 */
 
-//! The vector operations of x86-64 that the generators are written with:
-//! SSSE3 and SSE4.1 on 128-bit registers, the AES round and the carry-less
-//! multiplication.
+//! The vector operations of x86-64 on 128 bits: SSSE3, SSE4.1, AES and the
+//! carry-less multiplication.
 //!
-//! Every function is compiled for these instructions and is safe: it takes
-//! and returns values, never a pointer. Calling one from code that is not
-//! compiled for them is what needs `unsafe`, and the parent module does it
-//! once it has seen that the processor has them.
+//! Every function is safe: it takes and returns values, never a pointer. Only a
+//! call from code that is not compiled for these instructions needs `unsafe`.
 
 use core::arch::x86_64::*;
 
-/// Sixteen octets, also read as four 32-bit words with their low octet
-/// first.
+// Also read as four 32-bit words, low octet first.
 pub(super) type V = __m128i;
 
 macro_rules! operations {
@@ -83,13 +79,11 @@ operations! {
         _mm_or_si128(a, b)
     }
 
-    /// Each 16-bit word shifted left. The callers mask what crosses from
-    /// one octet into the next.
+    // The callers mask what crosses from one octet into the next.
     fn shl16<const N: i32>(vector: V) -> V {
         _mm_slli_epi16::<N>(vector)
     }
 
-    /// Each 16-bit word shifted right, with the same caution.
     fn shr16<const N: i32>(vector: V) -> V {
         _mm_srli_epi16::<N>(vector)
     }
@@ -102,72 +96,62 @@ operations! {
         _mm_srli_epi32::<N>(vector)
     }
 
-    /// For each octet of `index`, the octet of `table` at that index when
-    /// it is below 16, and zero when it is 0x80. The index is the operand
-    /// of an instruction, not an address.
+    // For each octet of `index`, that octet of `table`, or zero for 0x80. The
+    // index is an operand, not an address.
     fn shuffle(table: V, index: V) -> V {
         _mm_shuffle_epi8(table, index)
     }
 
-    /// What [`select8`] takes to choose by the top bit of each octet of
-    /// `vector`.
+    // What [`select8`] takes.
     fn chooser8(vector: V) -> V {
         vector
     }
 
-    /// Of each octet, that of `one_choice` where `chooser` says that the
-    /// top bit was set, and that of `zero_choice` elsewhere. Both are
-    /// computed: the instruction keeps one, and nothing jumps.
+    // Of each octet, `one_choice` where the top bit was set, and `zero_choice`
+    // elsewhere. Nothing jumps.
     fn select8(chooser: V, zero_choice: V, one_choice: V) -> V {
         _mm_blendv_epi8(zero_choice, one_choice, chooser)
     }
 
-    /// The sums of the 32-bit words.
     fn add32(a: V, b: V) -> V {
         _mm_add_epi32(a, b)
     }
 
-    /// Each octet added to itself.
     fn double8(vector: V) -> V {
         _mm_add_epi8(vector, vector)
     }
 
-    /// All ones in the octets whose top bit is set.
+    // All ones in the octets whose top bit is set.
     fn negative8(vector: V) -> V {
         _mm_cmpgt_epi8(_mm_setzero_si128(), vector)
     }
 
-    /// SubBytes, ShiftRows and MixColumns of AES.
+    // SubBytes, ShiftRows and MixColumns.
     fn aes_round(state: V) -> V {
         _mm_aesenc_si128(state, _mm_setzero_si128())
     }
 
-    /// SubBytes and ShiftRows of AES.
+    // SubBytes and ShiftRows.
     fn aes_last_round(state: V) -> V {
         _mm_aesenclast_si128(state, _mm_setzero_si128())
     }
 
-    /// A round of AES and its round key.
     fn aes_round_key(state: V, key: V) -> V {
         _mm_aesenc_si128(state, key)
     }
 
-    /// The last round of AES and its round key.
     fn aes_last_round_key(state: V, key: V) -> V {
         _mm_aesenclast_si128(state, key)
     }
 
-    /// A word in the low half, and zero in the high half.
     fn from_u64(word: u64) -> V {
         _mm_cvtsi64_si128(word as i64)
     }
 
-    /// The low half and the high half of a vector.
     fn from_u64s(low: u64, high: u64) -> V {
         _mm_set_epi64x(high as i64, low as i64)
     }
 
-    /// The low half and the high half.
     fn to_u64s(vector: V) -> (u64, u64) {
         (
             _mm_cvtsi128_si64(vector) as u64,
@@ -175,13 +159,10 @@ operations! {
         )
     }
 
-    /// The carry-less product of the low halves.
     fn clmul_low(a: V, b: V) -> V {
         _mm_clmulepi64_si128::<0x00>(a, b)
     }
 
-    /// The carry-less product of the high half of `a` and the low half of
-    /// `b`.
     fn clmul_high_low(a: V, b: V) -> V {
         _mm_clmulepi64_si128::<0x01>(a, b)
     }

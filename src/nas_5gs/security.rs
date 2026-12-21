@@ -15,7 +15,7 @@
    limitations under the License.
 */
 
-//! 5GS NAS integrity and ciphering (TS 33.501 §6.4.3 and §6.4.4).
+//! The integrity and the ciphering of 5GS NAS messages.
 
 use super::keys::{KNasEnc, KNasInt};
 use crate::common::error::SecurityError;
@@ -24,15 +24,13 @@ use crate::common::nea::nea_cipher;
 use crate::common::nia::nia_mac;
 use oxirush_utils::identity::Algorithm;
 
-/// The NAS connection of a 5GS NAS message, which gives the BEARER input of
-/// the algorithms: the NAS connection identifier 0x01 for 3GPP access and
-/// 0x02 for non-3GPP access (TS 33.501 §6.4.2.2).
+/// The access that a NAS message uses. It is the BEARER of the algorithms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum NasConnection {
-    /// 3GPP access, NAS connection identifier 0x01.
+    /// 3GPP access, identifier 1.
     ThreeGpp = 1,
-    /// Non-3GPP access, NAS connection identifier 0x02.
+    /// Non-3GPP access, identifier 2.
     Non3Gpp = 2,
 }
 
@@ -58,15 +56,20 @@ impl From<NasConnection> for u8 {
 
 impl From<NasConnection> for Bearer {
     fn from(connection: NasConnection) -> Bearer {
-        // 1 or 2, within the five bits of a BEARER
+        // 1 or 2 fits the five bits of a BEARER.
         Bearer(connection as u8)
     }
 }
 
-/// Compute the MAC of a 5GS NAS message (TS 33.501 §6.4.3).
+/// Computes the MAC of a 5GS NAS message.
 ///
-/// `message` is what the MAC covers: the sequence number octet, then the
-/// NAS message, ciphered when it is to be.
+/// `message` is the sequence number octet, then the NAS message. If the message
+/// is ciphered, cipher it first.
+///
+/// If you keep the key between messages, use an
+/// [`IntegrityContext`](crate::IntegrityContext).
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::Algorithm;
@@ -100,7 +103,12 @@ pub fn nas_mac(
     )
 }
 
-/// Cipher or decipher a 5GS NAS message in place (TS 33.501 §6.4.4).
+/// Ciphers or deciphers a 5GS NAS message in place.
+///
+/// If you keep the key between messages, use a
+/// [`CipheringContext`](crate::CipheringContext).
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::Algorithm;
@@ -137,20 +145,19 @@ pub fn nas_cipher(
     );
 }
 
-/// Compute the MAC of a NAS Container (NASC) for N2 handover with a KAMF
-/// change or for EPS to 5GS handover (TS 33.501 §6.9.2.3.3, §8.4.2).
+/// Computes the MAC of the NAS container of a handover.
 ///
-/// `message` is the value of the container from its octet 7 on, the
-/// octets after its message authentication code (TS 24.501 §4.4.3.3):
-/// the three octets of an Intra N1 mode NAS transparent container, which
-/// are the algorithms, the flags with the ngKSI and the sequence number
-/// (§9.11.2.6), or the four of an S1 mode to N1 mode NAS transparent
-/// container, which are the algorithms, the NCC with the ngKSI and two
-/// spare octets (§9.11.2.9).
+/// It is for an N2 handover with a new KAMF, and for a handover from EPS (TS
+/// 33.501 §6.9.2.3.3, §8.4.2).
 ///
-/// The inputs are fixed: COUNT is 2^32 - 1, DIRECTION is 1, and BEARER is
-/// the NAS connection identifier for 3GPP access, 0x01. The COUNT is used
-/// only for this MAC and does not change the NAS COUNTs.
+/// `message` is the part of the container after its MAC:
+///
+/// - Intra N1 mode: the algorithms, the octet with the ngKSI, the sequence
+///   number;
+/// - S1 mode to N1 mode: the algorithms, the octet with the NCC and the ngKSI,
+///   two spare octets.
+///
+/// This MAC uses a fixed COUNT, so the NAS COUNTs of the context do not change.
 pub fn nas_container_mac(key: &KNasInt, message: &[u8], algorithm: Algorithm) -> u32 {
     nia_mac(
         key,

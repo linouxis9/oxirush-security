@@ -15,35 +15,34 @@
    limitations under the License.
 */
 
-//! Shared 3GPP TS 33.220 Annex B.2 HMAC-SHA-256 KDF framing.
+//! The key derivation function of TS 33.220 Annex B.2.
 
 use crate::common::error::SecurityError;
 use crate::common::wipe;
 use zeroize::Zeroizing;
 
-/// Longest KDF parameter: its length field L has two octets.
+// The length of a parameter has two octets.
 const MAXIMUM_PARAMETER: usize = u16::MAX as usize;
 
-/// The KDF of TS 33.220 Annex B.2: HMAC-SHA-256(key, S), where S is FC,
-/// then each parameter with its length after it. `build_s` lays it out,
-/// with the `alloc` feature.
+/// Returns HMAC-SHA-256 of `s` with `key`, the KDF of TS 33.220 Annex B.2.
 ///
-/// The 256 bits are a key, of a kind that the crate does not know: they
-/// are wiped when the value is dropped, and `*` gives the array. The HMAC
-/// state is wiped on return.
+/// `s` is what [`build_s`](crate::kdf::build_s) returns. The result is a key,
+/// which is wiped when it is dropped.
 pub fn kdf(key: &[u8], s: &[u8]) -> Zeroizing<[u8; 32]> {
     wipe::derivation(|| Zeroizing::new(super::sha256::hmac_sha256(key, s)))
 }
 
-/// Build the S parameter: FC || (P_i || L_i)*.
+/// Builds the string S of the KDF: `fc`, then each parameter with its length.
 ///
-/// A parameter longer than 65535 octets, which the two-octet L cannot
-/// express, is [`SecurityError::InputTooLong`].
+/// # Errors
+///
+/// [`InputTooLong`](SecurityError::InputTooLong) if a parameter is longer than
+/// 65,535 octets.
 #[cfg(feature = "alloc")]
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 pub fn build_s(fc: u8, params: &[&[u8]]) -> Result<alloc::vec::Vec<u8>, SecurityError> {
-    // Exact capacity: the vector never reallocates, so a caller that wipes
-    // S leaves no copy of a key parameter in freed memory.
+    // The vector never grows: a move would leave a copy of a key in freed
+    // memory.
     let mut s =
         alloc::vec::Vec::with_capacity(1 + params.iter().map(|p| p.len() + 2).sum::<usize>());
     s.push(fc);
@@ -54,7 +53,6 @@ pub fn build_s(fc: u8, params: &[&[u8]]) -> Result<alloc::vec::Vec<u8>, Security
     Ok(s)
 }
 
-/// A KDF parameter, or the error for one longer than its L can express.
 pub(crate) fn checked_parameter(parameter: &[u8]) -> Result<&[u8], SecurityError> {
     if parameter.len() > MAXIMUM_PARAMETER {
         Err(SecurityError::InputTooLong {
@@ -66,13 +64,11 @@ pub(crate) fn checked_parameter(parameter: &[u8]) -> Result<&[u8], SecurityError
     }
 }
 
-/// The key that `key` and the S of `fc` and `params` give: HMAC-SHA-256 of
-/// FC || (P_i || L_i)*, which goes to the hasher part after part. S is
-/// never in memory, on the heap or elsewhere: a parameter that is a key
-/// has no copy to wipe.
-///
-/// The parameters are known to fit their L: arrays, and slices that went
-/// through [`checked_parameter`].
+// The KDF, whose hasher gets the parameters one after the other: S would be a
+// copy of a key in memory.
+//
+// The parameters fit their length: they are arrays, or went through
+// [`checked_parameter`].
 pub(crate) fn derive(key: &[u8], fc: u8, params: &[&[u8]]) -> [u8; 32] {
     use sha2::Digest;
     super::sha256::hmac_sha256_of(key, |s| {
@@ -85,10 +81,7 @@ pub(crate) fn derive(key: &[u8], fc: u8, params: &[&[u8]]) -> [u8; 32] {
     })
 }
 
-/// Derive a 128-bit algorithm key with the parameter layout that TS 33.501
-/// Annex A.8 and TS 33.401 Annex A.7 share: the algorithm type
-/// distinguisher, then the algorithm identity. The key is the 128 least
-/// significant bits of the 256 derived.
+// The parameters of TS 33.501 Annex A.8 and TS 33.401 Annex A.7.
 pub(crate) fn algorithm_key(key: &[u8; 32], fc: u8, algo_type: u8, algo_id: u8) -> [u8; 16] {
     let mut full = derive(key, fc, &[&[algo_type], &[algo_id]]);
     let algorithm_key = low_128(&full);
@@ -96,16 +89,19 @@ pub(crate) fn algorithm_key(key: &[u8; 32], fc: u8, algo_type: u8, algo_id: u8) 
     algorithm_key
 }
 
-/// The key of an algorithm that `key` gives (TS 33.501 Annex A.8 and A.9,
-/// TS 33.401 Annex A.7): the KDF of the FC `fc`, 0x69 of KAMF, KgNB or KSN
-/// and 0x15 of KASME or KeNB, of the algorithm type distinguisher
-/// `algorithm_type` (0x01 for NAS ciphering to 0x06 for UP integrity), then
-/// of the identity `algorithm`. The key is the 128 least significant bits of
-/// the 256 derived, wiped when the value is dropped.
+/// Derives the key of an algorithm from its numbers (TS 33.501 Annex A.8 and
+/// A.9, TS 33.401 Annex A.7).
 ///
-/// The two numbers are taken as they are, for a key that the typed
-/// derivations, such as [`nas_5gs::derive_knas_int`](crate::nas_5gs::derive_knas_int),
-/// do not give: that of an identity that names no algorithm among them.
+/// The typed functions, such as
+/// [`nas_5gs::derive_knas_int`](crate::nas_5gs::derive_knas_int), take the four
+/// known algorithms. Use this one for another identity.
+///
+/// - `fc` is 0x69 for KAMF, KgNB or KSN, and 0x15 for KASME or KeNB.
+/// - `algorithm_type` is the type distinguisher: 0x01 for NAS ciphering, 0x02
+///   for NAS integrity, up to 0x06 for UP integrity.
+/// - `algorithm` is the identity of the algorithm.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::kdf::derive_algorithm_key;
@@ -128,14 +124,12 @@ pub fn derive_algorithm_key(
     wipe::derivation(|| Zeroizing::new(algorithm_key(key, fc, algorithm_type, algorithm)))
 }
 
-/// The 128 least significant bits of the 256 of a KDF output, which is
-/// how the algorithm keys are taken from it (TS 33.501 Annex A.8,
-/// TS 33.401 Annex A.7). They are wiped when the value is dropped.
+/// Returns the 128 least significant bits of a KDF output, as the algorithm
+/// keys use them.
 pub fn extract_128(full: &[u8; 32]) -> Zeroizing<[u8; 16]> {
     wipe::words(|| Zeroizing::new(low_128(full)))
 }
 
-/// The 128 least significant bits of 256.
 pub(crate) fn low_128(full: &[u8; 32]) -> [u8; 16] {
     let mut key = [0; 16];
     key.copy_from_slice(&full[16..]);

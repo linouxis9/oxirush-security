@@ -15,14 +15,10 @@
    limitations under the License.
 */
 
-//! The test data of MILENAGE, as TS 35.207 V19.0.0 and TS 35.208 V19.0.0
-//! write it, in hexadecimal digits.
+//! The test data of TS 35.207 and TS 35.208 (V19.0.0), in hexadecimal.
 //!
-//! TS 35.208 §4.3 has twenty sets, of which set 2 repeats set 1 in every
-//! version of the document (V16.0.0 to V19.0.0): §4.2 says that the first
-//! set is shown twice, in binary and in hexadecimal, and the hexadecimal
-//! one is numbered 2. TS 35.207 has the set 2 of the implementers' test
-//! data, with K 0396eb31..., which TS 35.208 does not.
+//! Set 2 of TS 35.208 §4.3 repeats set 1. Set 2 of TS 35.207 is another one,
+//! which TS 35.208 does not have.
 
 // TS 35.208 §4.3: K, RAND, SQN, AMF, OP, OPc, f1, f1*, f2, f5, f3, f4, f5*
 pub(super) const TS_35_208: [[&str; 13]; 20] = [

@@ -15,9 +15,25 @@
    limitations under the License.
 */
 
-//! MILENAGE, the example algorithm set of 3GPP for the authentication and
-//! key generation functions f1, f1\*, f2, f3, f4, f5 and f5\* (TS 35.205,
-//! TS 35.206), and the authentication of TS 33.102 on it.
+//! MILENAGE and the authentication of a subscriber.
+//!
+//! MILENAGE is the 3GPP example set of the functions f1 to f5\* (TS 35.206). A
+//! [`Milenage`] is one subscriber. Its methods do both sides of AKA:
+//!
+//! | Side | Method | Does |
+//! |------|--------|------|
+//! | Home network | [`authentication_vector`](Milenage::authentication_vector) | Makes the challenge (RAND and AUTN) and the keys |
+//! | Home network | [`verify_auts`](Milenage::verify_auts) | Reads the SQN of a USIM that asks to re-synchronise |
+//! | UE | [`answer_challenge`](Milenage::answer_challenge) | Checks a challenge and gives the answer |
+//! | UE | [`check_autn`](Milenage::check_autn) | Checks only the MAC. The caller judges the SQN and the AMF |
+//! | UE | [`auts`](Milenage::auts) | Makes the AUTS of a re-synchronisation |
+//!
+//! For 5G AKA, [`AuthenticationVector::xres_star`] and
+//! [`UsimResponse::res_star`] give XRES\* and RES\*.
+//!
+//! TUAK, the other algorithm set of 3GPP (TS 35.231), is not supported.
+//!
+//! # Examples
 //!
 //! ```rust
 //! use oxirush_security::milenage::{Amf, K, Milenage, Opc, Sqn};
@@ -48,59 +64,11 @@
 //! # Ok::<(), oxirush_security::SecurityError>(())
 //! ```
 //!
-//! [`Milenage`] is a subscriber: K, OPc, and the constants of the
-//! framework, which are those of TS 35.206 §4.1 unless its operator chose
-//! others ([`Constants`]). Each of its operations runs AES on the
-//! instructions of the processor where it has them, and with the `aes`
-//! crate elsewhere, and clears the stack and the registers that it used
-//! when it returns, as every operation of the crate that computes with a
-//! key does.
+//! # Secrets
 //!
-//! | Operation | What it computes | Clause |
-//! |-----------|------------------|--------|
-//! | [`Opc::from_op`] | OPc = OP ⊕ E\[OP\]K | TS 35.206 §4.1 |
-//! | [`Milenage::f1`], [`f1_star`](Milenage::f1_star) | MAC-A, MAC-S | TS 35.206 §4.1 |
-//! | [`f2`](Milenage::f2), [`f3`](Milenage::f3), [`f4`](Milenage::f4), [`f5`](Milenage::f5), [`f5_star`](Milenage::f5_star), [`f2345`](Milenage::f2345) | RES, CK, IK, AK, AK\* | TS 35.206 §4.1 |
-//! | [`authentication_vector`](Milenage::authentication_vector) | RAND, XRES, CK, IK and AUTN = SQN ⊕ AK \|\| AMF \|\| MAC-A, in the home network | TS 33.102 §6.3.2 |
-//! | [`check_autn`](Milenage::check_autn) | In the USIM: SQN from AUTN, MAC-A checked, then RES, CK and IK | TS 33.102 §6.3.3 |
-//! | [`auts`](Milenage::auts) | In the USIM: AUTS = SQNMS ⊕ AK\* \|\| MAC-S, with an AMF of zeros | TS 33.102 §6.3.3 |
-//! | [`verify_auts`](Milenage::verify_auts) | In the home network: SQNMS from AUTS, MAC-S checked | TS 33.102 §6.3.5 |
-//! | [`answer_challenge`](Milenage::answer_challenge) | In the UE: MAC-A, the separation bit, then SQN above SQNMS, or the AUTS of SQNMS | TS 33.102 §6.3.3, TS 33.501 §6.1.3.2 |
-//! | [`AuthenticationVector::xres_star`], [`UsimResponse::res_star`] | XRES\* and RES\* of 5GS, from the outputs of MILENAGE | TS 33.501 Annex A.4 |
-//!
-//! A MAC is compared in a time that does not depend on where it differs.
-//! [`Milenage::check_autn`] leaves the policy to the caller: whether a SQN
-//! is fresh (TS 33.102 §6.3.3 and Annex C), and whether the AMF has the
-//! separation bit that EPS and 5GS ask for (TS 33.401 §6.1.1,
-//! TS 33.501 §6.1.3.2). [`UsimResponse`] gives both, and a UE whose SQN is
-//! out of range answers with [`Milenage::auts`].
-//! [`Milenage::answer_challenge`] judges both for a USIM that keeps one
-//! SQNMS, and gives the UE's answer.
-//!
-//! K, OP, OPc, AK, AK\* and XRES are keys, wiped when they are dropped
-//! and printed without their octets; SQN, AMF, MAC-A, MAC-S, RES and AUTS
-//! print whole, as RAND and AUTN of the crate root do.
-//!
-//! With the feature `batch`, `batch::authentication_vectors` and
-//! `batch::check_autn` make the vectors or check the AUTNs of many
-//! subscribers in one call: on the AES instructions eight subscribers run
-//! side by side, and a thousand take half the time of a call for each.
-//!
-//! # Types
-//!
-//! | Type | Octets | Kind |
-//! |------|-------:|------|
-//! | [`K`], [`Op`], [`Opc`] | 16 | Key |
-//! | [`Ak`], [`AkStar`] | 6 | Key |
-//! | [`Xres`] | 8 | Key |
-//! | [`Rand`], [`Autn`](crate::Autn) | 16 | Public value, at the crate root |
-//! | [`Ck`], [`Ik`] | 16 | Key, at the crate root |
-//! | [`Sqn`] | 6 | Public value, with [`Sqn::get`] and `TryFrom<u64>` |
-//! | [`Amf`] | 2 | Public value, with [`Amf::separation_bit`] |
-//! | [`MacA`], [`MacS`], [`Res`] | 8 | Public value |
-//! | [`Auts`] | 14 | Public value |
-//!
-//! TUAK, the other algorithm set of 3GPP (TS 35.231), is not in the crate.
+//! K, OP, OPc, AK, AK\*, RES and XRES are wiped when they are dropped, and
+//! `{:?}` hides their octets. SQN, AMF, MAC-A, MAC-S and AUTS are not secret,
+//! and `{:?}` prints them.
 
 mod aka;
 #[cfg(feature = "batch")]
@@ -118,11 +86,11 @@ use crate::common::keys::{Ck, Ik, Rand};
 use core::fmt;
 use kernel::{Temp, high_48, high_64, low_64, with_kernel};
 
-/// A subscriber of MILENAGE: its K and its OPc, and the constants of the
-/// framework.
+/// A subscriber: its K, its OPc and the constants of MILENAGE.
 ///
-/// It is wiped when it is dropped, and `{:?}` prints nothing of K or OPc.
-/// Making one computes nothing: each function computes from K.
+/// It is wiped when it is dropped, and `{:?}` hides K and OPc.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::milenage::{K, Milenage, Op, Opc};
@@ -153,14 +121,14 @@ pub struct Milenage {
 }
 
 impl Milenage {
-    /// The subscriber of `k` and `opc`, with the constants of TS 35.206
-    /// §4.1. [`Opc::from_op`] gives OPc where OP is known.
+    /// Creates a subscriber with the standard constants.
+    ///
+    /// If you have OP and not OPc, use [`Opc::from_op`] first.
     pub fn new(k: &K, opc: &Opc) -> Self {
         Self::with_constants(k, opc, Constants::default())
     }
 
-    /// The subscriber of `k` and `opc`, with constants that its operator
-    /// chose (TS 35.206 §5.3).
+    /// Creates a subscriber with constants that its operator chose.
     pub fn with_constants(k: &K, opc: &Opc, constants: Constants) -> Self {
         Self {
             k: k.clone(),
@@ -169,13 +137,12 @@ impl Milenage {
         }
     }
 
-    /// The constants of the framework.
+    /// Returns the constants.
     pub fn constants(&self) -> Constants {
         self.constants
     }
 
-    /// Run `work` on TEMP of `rand`, in a frame whose stack and registers
-    /// are cleared after it.
+    // Clears the stack and the registers after `work`.
     fn run<R>(&self, rand: &Rand, work: impl FnOnce(&Temp<'_>) -> R) -> R {
         let (k, opc, rand) = (self.k.as_octets(), self.opc.as_octets(), rand.as_octets());
         with_kernel(k, |kernel| {
@@ -183,7 +150,7 @@ impl Milenage {
         })
     }
 
-    /// f1: MAC-A of `sqn`, `rand` and `amf`, the MAC of an AUTN.
+    /// Returns MAC-A, the MAC of an AUTN.
     pub fn f1(&self, rand: &Rand, sqn: &Sqn, amf: &Amf) -> MacA {
         self.run(rand, |temp| {
             let out1 = temp.outputs([temp.input_1(sqn.as_octets(), amf.as_octets())]);
@@ -191,8 +158,9 @@ impl Milenage {
         })
     }
 
-    /// f1\*: MAC-S of `sqn_ms`, `rand` and `amf`. That of an AUTS has an
-    /// AMF of zeros, which [`auts`](Self::auts) gives it.
+    /// Returns MAC-S, the MAC of an AUTS.
+    ///
+    /// An AUTS uses an AMF of zeros. [`auts`](Self::auts) does it for you.
     pub fn f1_star(&self, rand: &Rand, sqn_ms: &Sqn, amf: &Amf) -> MacS {
         self.run(rand, |temp| {
             let out1 = temp.outputs([temp.input_1(sqn_ms.as_octets(), amf.as_octets())]);
@@ -200,42 +168,42 @@ impl Milenage {
         })
     }
 
-    /// f2: RES, or the XRES of the home network.
+    /// Returns RES. In the home network, this is XRES.
     pub fn f2(&self, rand: &Rand) -> Res {
         self.run(rand, |temp| {
             Res::new(&low_64(temp.outputs([temp.input(2)])[0]))
         })
     }
 
-    /// f3: CK.
+    /// Returns CK.
     pub fn f3(&self, rand: &Rand) -> Ck {
         self.run(rand, |temp| {
             Ck::new(&temp.outputs([temp.input(3)])[0].to_be_bytes())
         })
     }
 
-    /// f4: IK.
+    /// Returns IK.
     pub fn f4(&self, rand: &Rand) -> Ik {
         self.run(rand, |temp| {
             Ik::new(&temp.outputs([temp.input(4)])[0].to_be_bytes())
         })
     }
 
-    /// f5: AK, which conceals the SQN of an AUTN.
+    /// Returns AK, which hides the SQN of an AUTN.
     pub fn f5(&self, rand: &Rand) -> Ak {
         self.run(rand, |temp| {
             Ak::new(&high_48(temp.outputs([temp.input(2)])[0]))
         })
     }
 
-    /// f5\*: AK\*, which conceals the SQNMS of an AUTS.
+    /// Returns AK\*, which hides the SQN of an AUTS.
     pub fn f5_star(&self, rand: &Rand) -> AkStar {
         self.run(rand, |temp| {
             AkStar::new(&high_48(temp.outputs([temp.input(5)])[0]))
         })
     }
 
-    /// f2, f3, f4 and f5 at once: RES, CK, IK and AK, from one TEMP.
+    /// Returns RES, CK, IK and AK in one call.
     pub fn f2345(&self, rand: &Rand) -> (Res, Ck, Ik, Ak) {
         self.run(rand, |temp| {
             let out = temp.outputs([temp.input(2), temp.input(3), temp.input(4)]);
@@ -249,7 +217,7 @@ impl Milenage {
     }
 }
 
-/// The constants, and nothing of K or OPc.
+// Shows nothing of K or OPc.
 impl fmt::Debug for Milenage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Milenage")

@@ -15,82 +15,76 @@
    limitations under the License.
 */
 
-//! The keys of the EPS hierarchy, each a type of its own (TS 33.401 §6.2
-//! and Annex A).
+//! The keys of EPS, each with its own type.
 
 use crate::common::keys::{algorithm_keys, key};
 
 key! {
-    /// KASME, and K'ASME after a mapping from another system (TS 33.401
-    /// Annex A.2, A.10 and A.11).
+    /// KASME, the key of the MME.
     KAsme, 32
 }
 key! {
-    /// KNASint, the NAS integrity key of EPS (TS 33.401 Annex A.7).
+    /// KNASint, the NAS integrity key.
     KNasInt, 16
 }
 key! {
-    /// KNASenc, the NAS ciphering key of EPS (TS 33.401 Annex A.7).
+    /// KNASenc, the NAS ciphering key.
     KNasEnc, 16
 }
 key! {
-    /// KeNB, KeNB\* once a target eNB takes it as its key, and S-KeNB
-    /// (TS 33.401 Annex A.3, A.5 and A.15).
+    /// KeNB, the key of an eNB. S-KeNB has this type too.
     KEnb, 32
 }
 key! {
-    /// NH, the Next Hop parameter of EPS (TS 33.401 Annex A.4).
+    /// NH, the Next Hop key of a handover.
     Nh, 32
 }
 key! {
-    /// KRRCint, the RRC integrity key (TS 33.401 Annex A.7).
+    /// KRRCint, the RRC integrity key.
     KRrcInt, 16
 }
 key! {
-    /// KRRCenc, the RRC ciphering key (TS 33.401 Annex A.7).
+    /// KRRCenc, the RRC ciphering key.
     KRrcEnc, 16
 }
 key! {
-    /// KUPint, the user plane integrity key (TS 33.401 Annex A.7).
+    /// KUPint, the user plane integrity key.
     KUpInt, 16
 }
 key! {
-    /// KUPenc, the user plane ciphering key (TS 33.401 Annex A.7).
+    /// KUPenc, the user plane ciphering key.
     KUpEnc, 16
 }
 key! {
-    /// CK', the ciphering key that KASME maps to for UTRAN or GERAN
-    /// (TS 33.401 Annex A.8 and A.13).
+    /// CK', the ciphering key for UTRAN or GERAN.
     CkPrime, 16
 }
 key! {
-    /// IK', the integrity key that KASME maps to for UTRAN or GERAN
-    /// (TS 33.401 Annex A.8 and A.13).
+    /// IK', the integrity key for UTRAN or GERAN.
     IkPrime, 16
 }
 key! {
-    /// CKSRVCC, the ciphering key of SRVCC (TS 33.401 Annex A.12).
+    /// CKSRVCC, the ciphering key of SRVCC.
     CkSrvcc, 16
 }
 key! {
-    /// IKSRVCC, the integrity key of SRVCC (TS 33.401 Annex A.12).
+    /// IKSRVCC, the integrity key of SRVCC.
     IkSrvcc, 16
 }
 key! {
-    /// The 256 bits of the NAS token (TS 33.401 Annex A.9).
+    /// The NAS token of a move to UTRAN or GERAN.
     NasToken, 32
 }
 key! {
-    /// LWIP-PSK, the key of LTE/WLAN integration with IPsec (TS 33.401
-    /// Annex A.16).
+    /// LWIP-PSK, the key of LTE/WLAN integration with IPsec.
     LwipPsk, 32
 }
 key! {
-    /// S-KWT, the key of LTE/WLAN aggregation (TS 33.401 Annex A.18).
+    /// S-KWT, the key of LTE/WLAN aggregation.
     SKwt, 32
 }
 key! {
-    /// K_n, a subscriber key of an IOPS network (TS 33.401 Annex A.17).
+    /// K_n, a subscriber key of an IOPS network.
     Kn, 32
 }
 
@@ -98,16 +92,14 @@ algorithm_keys!(IntegrityKey: KNasInt, KRrcInt, KUpInt);
 algorithm_keys!(CipheringKey: KNasEnc, KRrcEnc, KUpEnc);
 
 impl NasToken {
-    /// The two octets that a message carries: the 16 least significant
-    /// bits (TS 33.401 Annex A.9).
+    /// Returns the two octets that a message carries.
     pub fn transmitted(&self) -> [u8; 2] {
         let [.., high, low] = *self.as_octets();
         [high, low]
     }
 }
 
-/// A key that the next key of a handover is derived from: KeNB, or NH
-/// (TS 33.401 Annex A.4 and A.5).
+/// A key from which a handover derives the next one: [`KEnb`] or [`Nh`].
 pub trait AccessKey: crate::common::keys::sealed::Key256 {}
 
 macro_rules! access_keys {

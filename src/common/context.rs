@@ -15,32 +15,10 @@
    limitations under the License.
 */
 
-//! A key with its algorithm, kept from a message to the next.
+//! A key with its algorithm, for many messages.
 //!
-//! A UE, an AMF or an MME protects many messages with the same NAS keys.
-//! [`IntegrityContext`] and [`CipheringContext`] hold a key with its
-//! algorithm and with what the algorithm computes from the key alone, so
-//! that a message does not pay for it again:
-//!
-//! - 128-EIA2: the round keys of AES and the two subkeys of CMAC;
-//! - 128-EEA2: the round keys of AES;
-//! - SNOW 3G and ZUC: nothing. Their initialization mixes the key with
-//!   COUNT, BEARER and DIRECTION from its first step, so no part of it is
-//!   that of the key alone, and a context saves no time with them.
-//!
-//! A context serves both directions and every bearer, which have the same
-//! key: COUNT, BEARER and DIRECTION are inputs of each call. It is wiped
-//! when it is dropped. A context made for one message costs what the
-//! algorithm computes from the key, once: it is how a program runs an
-//! algorithm on any COUNT and BEARER.
-//!
-//! The round keys are kept on a processor with the AES instructions, where
-//! they are 176 octets: an [`IntegrityContext`] is 240 octets and a
-//! [`CipheringContext`] 208, whatever their algorithm, against 16 for a
-//! key. Elsewhere the `aes` crate expands the key for each message, and a
-//! context keeps the subkeys of CMAC alone. A program with very many
-//! security contexts keeps contexts for those of AES, where they save
-//! time, and keys for the others.
+//! A context keeps what an algorithm computes from the key alone: the AES round
+//! keys and the CMAC subkeys. SNOW 3G and ZUC have nothing to keep.
 
 #[cfg(feature = "batch")]
 use crate::batch::{CipherJob, MacJob};
@@ -59,12 +37,16 @@ use core::fmt;
 use oxirush_utils::identity::Algorithm;
 use zeroize::Zeroizing;
 
-/// An integrity key with its algorithm, for the messages of one security
-/// context.
+/// An integrity key with its algorithm.
 ///
-/// `count` is a `u32` or a [`NasCount`](crate::NasCount), and `bearer` a
-/// [`Bearer`] or the [`NasConnection`](crate::nas_5gs::NasConnection) of
-/// a 5GS NAS message; an EPS NAS message has [`Bearer::ZERO`].
+/// Make one for each security context, and use it for every message in both
+/// directions. With AES it saves the key expansion of each message. With SNOW
+/// 3G and ZUC it saves nothing.
+///
+/// A context has about 240 octets, against 16 for a key. It is wiped when it is
+/// dropped.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::Algorithm;
@@ -84,15 +66,14 @@ use zeroize::Zeroizing;
 pub struct IntegrityContext {
     algorithm: Algorithm,
     key: Zeroizing<[u8; 16]>,
-    /// For 128-EIA2, the round keys of AES and the subkeys K1 and K2 of
-    /// CMAC; none and zeros for another algorithm.
+    // For 128-EIA2 only.
     expanded: Expanded,
     schedule: Schedule,
     subkeys: Zeroizing<[u128; 2]>,
 }
 
 impl IntegrityContext {
-    /// The context of a key and its algorithm.
+    /// Creates a context from a key and an algorithm.
     pub fn new(key: &impl IntegrityKey, algorithm: Algorithm) -> Self {
         let key = key.key_octets();
         wipe::portable(|| {
@@ -113,13 +94,18 @@ impl IntegrityContext {
         })
     }
 
-    /// Its algorithm.
+    /// Returns the algorithm.
     pub fn algorithm(&self) -> Algorithm {
         self.algorithm
     }
 
-    /// The 32-bit MAC of a message of whole octets. The null algorithm
-    /// gives zero.
+    /// Returns the 32-bit MAC of `message`.
+    ///
+    /// `count` is a `u32` or a [`NasCount`](crate::NasCount). `bearer` is a
+    /// [`Bearer`], or the [`NasConnection`](crate::nas_5gs::NasConnection) of a
+    /// 5GS NAS message. An EPS NAS message has [`Bearer::ZERO`].
+    ///
+    /// The null algorithm gives zero.
     pub fn mac(
         &self,
         count: impl Into<u32>,
@@ -131,10 +117,12 @@ impl IntegrityContext {
         self.mac_message(count.into(), bearer.into(), direction, message)
     }
 
-    /// The MAC of the first `bit_length` bits of `message`.
+    /// Returns the MAC of the first `bit_length` bits of `message`.
     ///
-    /// A `bit_length` above the length of `message` in bits is
-    /// [`SecurityError::BitLengthExceedsData`].
+    /// # Errors
+    ///
+    /// [`BitLengthExceedsData`](SecurityError::BitLengthExceedsData) if
+    /// `message` is shorter than `bit_length`.
     pub fn mac_bits(
         &self,
         count: impl Into<u32>,
@@ -151,8 +139,7 @@ impl IntegrityContext {
         Ok(self.mac_message(count, bearer, direction, bits))
     }
 
-    /// The message as a job of [`batch::mac`](crate::batch::mac), which
-    /// computes its MAC with those of other messages.
+    /// Creates a job for [`batch::mac`](crate::batch::mac).
     #[cfg(feature = "batch")]
     #[cfg_attr(docsrs, doc(cfg(feature = "batch")))]
     pub fn job<'a>(
@@ -166,11 +153,11 @@ impl IntegrityContext {
         MacJob::of_context(self, count.into(), bearer.into(), direction, bits)
     }
 
-    /// The first `bit_length` bits of `message` as a job of
-    /// [`batch::mac`](crate::batch::mac).
+    /// Creates a job for the first `bit_length` bits of `message`.
     ///
-    /// A `bit_length` above the length of `message` in bits is
-    /// [`SecurityError::BitLengthExceedsData`].
+    /// # Errors
+    ///
+    /// Same as [`mac_bits`](Self::mac_bits).
     #[cfg(feature = "batch")]
     #[cfg_attr(docsrs, doc(cfg(feature = "batch")))]
     pub fn job_bits<'a>(
@@ -191,7 +178,6 @@ impl IntegrityContext {
         ))
     }
 
-    /// The octets of the key.
     #[cfg(feature = "batch")]
     pub(crate) fn key(&self) -> &[u8; 16] {
         &self.key
@@ -201,8 +187,6 @@ impl IntegrityContext {
         RoundKeys::of(&self.expanded, &self.schedule)
     }
 
-    /// The round keys on the AES instructions and the subkeys of CMAC,
-    /// when the context has them.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[cfg(feature = "batch")]
     pub(crate) fn cmac_key(&self) -> Option<crate::common::nia::CmacKey<'_>> {
@@ -210,8 +194,7 @@ impl IntegrityContext {
         Some(crate::common::nia::CmacKey::Keyed(schedule, &self.subkeys))
     }
 
-    /// The MAC of the first bits of one message, which are known to be
-    /// there, and what the work left cleared.
+    // Clears the stack.
     fn mac_message(
         &self,
         count: u32,
@@ -228,8 +211,7 @@ impl IntegrityContext {
         }
     }
 
-    /// The MAC of the first bits of a message, for a caller that clears
-    /// after its own work.
+    // The caller clears the stack.
     #[cfg(feature = "batch")]
     pub(crate) fn mac_of(
         &self,
@@ -248,7 +230,7 @@ impl IntegrityContext {
     }
 }
 
-/// The algorithm, and nothing of the key.
+// Shows nothing of the key.
 impl fmt::Debug for IntegrityContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("IntegrityContext")
@@ -257,12 +239,16 @@ impl fmt::Debug for IntegrityContext {
     }
 }
 
-/// A ciphering key with its algorithm, for the messages of one security
-/// context.
+/// A ciphering key with its algorithm.
 ///
-/// `count` is a `u32` or a [`NasCount`](crate::NasCount), and `bearer` a
-/// [`Bearer`] or the [`NasConnection`](crate::nas_5gs::NasConnection) of
-/// a 5GS NAS message; an EPS NAS message has [`Bearer::ZERO`].
+/// Make one for each security context, and use it for every message in both
+/// directions. With AES it saves the key expansion of each message. With SNOW
+/// 3G and ZUC it saves nothing.
+///
+/// A context has about 208 octets, against 16 for a key. It is wiped when it is
+/// dropped.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::identity::Algorithm;
@@ -285,13 +271,13 @@ impl fmt::Debug for IntegrityContext {
 pub struct CipheringContext {
     algorithm: Algorithm,
     key: Zeroizing<[u8; 16]>,
-    /// For 128-EEA2, the round keys of AES; none for another algorithm.
+    // For 128-EEA2 only.
     expanded: Expanded,
     schedule: Schedule,
 }
 
 impl CipheringContext {
-    /// The context of a key and its algorithm.
+    /// Creates a context from a key and an algorithm.
     pub fn new(key: &impl CipheringKey, algorithm: Algorithm) -> Self {
         let key = key.key_octets();
         wipe::portable(|| {
@@ -309,13 +295,18 @@ impl CipheringContext {
         })
     }
 
-    /// Its algorithm.
+    /// Returns the algorithm.
     pub fn algorithm(&self) -> Algorithm {
         self.algorithm
     }
 
-    /// Cipher or decipher octets in place, which is one operation. The
-    /// null algorithm leaves them as they are.
+    /// Ciphers or deciphers `data` in place. Both are the same operation.
+    ///
+    /// `count` is a `u32` or a [`NasCount`](crate::NasCount). `bearer` is a
+    /// [`Bearer`], or the [`NasConnection`](crate::nas_5gs::NasConnection) of a
+    /// 5GS NAS message. An EPS NAS message has [`Bearer::ZERO`].
+    ///
+    /// The null algorithm changes nothing.
     pub fn cipher(
         &self,
         count: impl Into<u32>,
@@ -326,12 +317,14 @@ impl CipheringContext {
         self.cipher_message(count.into(), bearer.into(), direction, data);
     }
 
-    /// Cipher or decipher the first `bit_length` bits of `data`. The
-    /// unused low-order bits of the last octet stay as they are.
+    /// Ciphers or deciphers the first `bit_length` bits of `data`.
     ///
-    /// A `bit_length` above the length of `data` in bits is
-    /// [`SecurityError::BitLengthExceedsData`], and the data is then
-    /// unchanged.
+    /// The other bits are unchanged.
+    ///
+    /// # Errors
+    ///
+    /// [`BitLengthExceedsData`](SecurityError::BitLengthExceedsData) if `data`
+    /// is shorter than `bit_length`. `data` is then unchanged.
     pub fn cipher_bits(
         &self,
         count: impl Into<u32>,
@@ -346,8 +339,7 @@ impl CipheringContext {
         })
     }
 
-    /// The message as a job of [`batch::cipher`](crate::batch::cipher),
-    /// which ciphers it with other messages.
+    /// Creates a job for [`batch::cipher`](crate::batch::cipher).
     #[cfg(feature = "batch")]
     #[cfg_attr(docsrs, doc(cfg(feature = "batch")))]
     pub fn job<'a>(
@@ -360,11 +352,11 @@ impl CipheringContext {
         CipherJob::of_context(self, count.into(), bearer.into(), direction, data)
     }
 
-    /// The first `bit_length` bits of `data` as a job of
-    /// [`batch::cipher`](crate::batch::cipher).
+    /// Creates a job for the first `bit_length` bits of `data`.
     ///
-    /// A `bit_length` above the length of `data` in bits is
-    /// [`SecurityError::BitLengthExceedsData`].
+    /// # Errors
+    ///
+    /// Same as [`cipher_bits`](Self::cipher_bits).
     #[cfg(feature = "batch")]
     #[cfg_attr(docsrs, doc(cfg(feature = "batch")))]
     pub fn job_bits<'a>(
@@ -379,14 +371,12 @@ impl CipheringContext {
         job.with_bits(bit_length)
     }
 
-    /// The octets of the key.
     #[cfg(feature = "batch")]
     pub(crate) fn key(&self) -> &[u8; 16] {
         &self.key
     }
 
-    /// Cipher the whole octets of one message, and clear what the work
-    /// left.
+    // Clears the stack.
     fn cipher_message(&self, count: u32, bearer: Bearer, direction: Direction, data: &mut [u8]) {
         match self.algorithm {
             Algorithm::Aes if data.is_empty() => {}
@@ -398,7 +388,6 @@ impl CipheringContext {
         }
     }
 
-    /// The round keys on the AES instructions, when the context has them.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[cfg(feature = "batch")]
     pub(crate) fn schedule(&self) -> Option<&crate::common::simd::AesSchedule> {
@@ -406,7 +395,7 @@ impl CipheringContext {
         Some(schedule)
     }
 
-    /// Cipher whole octets, for a caller that clears after its own work.
+    // The caller clears the stack.
     #[cfg(feature = "batch")]
     pub(crate) fn cipher_whole(
         &self,
@@ -426,7 +415,7 @@ impl CipheringContext {
     }
 }
 
-/// The algorithm, and nothing of the key.
+// Shows nothing of the key.
 impl fmt::Debug for CipheringContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CipheringContext")

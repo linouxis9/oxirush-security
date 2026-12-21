@@ -1,106 +1,57 @@
 # Changelog
 
-All notable changes to `oxirush-security` are recorded here.
-
 ## Unreleased
 
 ### Added
 
-- `nas_5gs::EphemeralPrivateKey` and `Protection::EciesWithEphemeral`: a SUCI
-  concealed with the ephemeral key that the caller gives, in place of a
-  fresh one, for a test that must know the SUCI, such as the data of
-  TS 33.501 Annex C.4. The key gives its public key as the scheme output has
-  it, and its shared secret with a home network public key
-  (`EphemeralPrivateKey::shared_secret`, a `nas_5gs::SharedSecret`), which a
-  test of a SIDF chooses the key by.
-
-- `wiped(work)`: runs `work` in a frame of its own, then clears 8192 octets
-  of the stack below the caller and, on x86-64 and on AArch64, the
-  registers, as each operation of the crate does after itself: for a
-  program that moves keys of the crate to the heap, whose copies on the way
-  stay on the stack.
+- `nas_5gs::EphemeralPrivateKey` and `Protection::EciesWithEphemeral`: conceal a SUCI with
+  a key that you choose, for a test with a known result.
+- `EphemeralPrivateKey::shared_secret()`: the shared secret with a home network key.
+- `wiped()`: clears the stack and the registers after code of your own that moves keys.
 
 ### Changed
 
-- Built on oxirush-utils 0.6: `identity`, which the crate re-exports, is that of
-  oxirush-utils 0.6.0, whose identities are those of 0.3, with the check of the octets
-  of a SUCI.
+- **Breaking:** `identity` is that of oxirush-utils 0.6. Update your other dependencies on
+  oxirush-utils together.
 
 ### Fixed
 
-- MILENAGE on the AES instructions, in a build where the `aes` crate runs
-  without them (`--cfg aes_backend="soft"`), used up to 2488 octets of stack
-  where 2304 are cleared after it. The function that encrypts with the `aes`
-  crate has a frame of its own again, and MILENAGE goes 936 octets deep at
-  most. From zeroize 1.9.2 the compiler put that frame, some 1500 octets of
-  round keys, in the frame of the function that runs both codes.
+- In a build with `--cfg aes_backend="soft"`, MILENAGE could leave up to 184 octets of its
+  stack uncleared.
 
 ## 0.5.0 - 2026-11-16
 
-### Changed
-
-- Built on oxirush-utils 0.3: `identity`, which the crate re-exports, is that of
-  oxirush-utils 0.3.0.
-
 ### Added
 
-- `eap_aka_prime`: the keys of EAP-AKA' (RFC 9048). `derive_ck_ik_prime`
-  binds CK and IK to the network name, `Keys::derive` gives K_encr, K_aut,
-  K_re, the MSK and the EMSK, and `Keys::kausf` takes KAUSF from the EMSK
-  (TS 33.501 Annex F). Tested with the four cases of RFC 9048 Appendix D.
-- `eap_aka_prime::KAut::mac`: the value of AT_MAC, HMAC-SHA-256-128 of K_aut
-  (RFC 9048 §3.4.2).
-- `milenage::Milenage::answer_challenge` and `milenage::ChallengeAnswer`: the
-  answer of a UE whose USIM keeps one SQNMS. It checks MAC-A, then the
-  separation bit of the AMF, then that SQN is above SQNMS, and gives RES or
-  the AUTS of SQNMS (TS 33.102 §6.3.3).
-- `milenage::Sqn::from_seq_ind`, `Sqn::seq` and `Sqn::ind`: SQN = SEQ || IND
-  (TS 33.102 Annex C.1.1.1), with the number of IND bits that the home
-  network chose.
-- `kdf::derive_algorithm_key`: the key of an algorithm (TS 33.501 Annex A.8,
-  TS 33.401 Annex A.7) from the FC, the algorithm type distinguisher and the
-  algorithm identity as numbers, for an identity that names no algorithm.
+- `eap_aka_prime`: the keys of EAP-AKA' (RFC 9048), KAUSF, and `KAut::mac()` for AT_MAC.
+- `Milenage::answer_challenge()`: checks a challenge and gives the answer of the UE.
+- `Sqn::from_seq_ind()`, `Sqn::seq()` and `Sqn::ind()`: a SQN as SEQ and IND.
+- `kdf::derive_algorithm_key()`: the key of an algorithm from its numbers.
 
-### Removed
+### Changed
 
-- `readme/`, the repository's package that compared the output of each
-  README block with the text under it. The blocks check their results with
-  `assert_eq!` and run as documentation tests.
+- **Breaking:** `identity` is that of oxirush-utils 0.3.
 
 ## 0.4.0 - 2026-11-07
 
 ### Changed
 
-- oxirush-utils 0.2. The algorithm is its `identity::Algorithm` (`Null`,
-  `Snow3g`, `Aes`, `Zuc`), which ciphering and integrity share in 5GS and EPS.
-  A SUCI is its `identity::Suci`, and `nas_5gs::conceal_imsi`,
-  `nas_5gs::conceal_nai` and `nas_5gs::deconceal` conceal and de-conceal one;
-  `deconceal` refuses a scheme output shorter than its profile as `Truncated`.
-- The default features are `std` alone; `nai` is part of `suci`. The batches
-  are the feature `batch`, in the module `batch`.
-- The algorithms run through the keyed contexts, which take any COUNT and
-  BEARER; a NAS message keeps `nas_cipher` and `nas_mac` of its system.
-- `nas_5gs::derive_kamf` takes the identity of the SUPI, as the derivation
-  takes it.
-- `select_integrity_algorithm` and `select_ciphering_algorithm` take the
-  preference; `DEFAULT_INTEGRITY_PREFERENCE` and `DEFAULT_CIPHERING_PREFERENCE`
-  are the default one.
-- `nas_eps::service_request_short_mac` takes the first octet of the message.
-- `Snow3G::new` takes the octets of the key and the IV.
-- The keys of a change between 5GS and EPS are tested against another
-  implementation (`tests/interworking_keys.py`).
+- **Breaking:** `identity::Algorithm` replaces `IntegrityAlgorithm` and
+  `CipheringAlgorithm`.
+- **Breaking:** the default features are only `std`. Enable `suci` for SUCI and `batch`
+  for batches. `nai` is part of `suci`.
+- **Breaking:** the batch functions are in the module `batch`.
+- **Breaking:** keyed contexts replace `nea_cipher` and `nia_mac`.
+- **Breaking:** `derive_kamf` takes the identity of the SUPI, without `imsi-` or `nai-`.
+- **Breaking:** the functions that select an algorithm take the order of preference.
+- **Breaking:** `service_request_short_mac` takes the first octet of the message.
+- **Breaking:** `Snow3G::new` takes the octets of the key and of the IV.
+- **Breaking:** `deconceal` returns `Truncated` for a scheme output that is too short.
 
 ### Removed
 
-- `IntegrityAlgorithm`, `CipheringAlgorithm` and their names; `nas_5gs::Suci`,
-  `HomeNetwork`, `SchemeOutput`.
-- `nea_cipher`, `nea_cipher_bits`, `nia_mac`, `nia_mac_bits`, and `cipher_job`
-  and `mac_job` of `nas_5gs` and `nas_eps`.
-- `select_*_algo` and `select_*_algo_with_preference`,
-  `service_request_short_mac_with_header`, `Code`, `Snow3G::from_bytes`.
-- The re-exports of identities beside `identity`: `Plmn` and `tbcd` at the
-  root, `kdf::Zeroizing`, and `Guti`, `STmsi`, `MobileIdentityType`, `Supi`,
-  `SupiType`, `ProtectionScheme` and `RoutingIndicator` of `nas_5gs`.
+- **Breaking:** the copies of the identities outside `identity`. The table shows the new
+  paths.
 
 ### Migration from 0.3
 
@@ -131,19 +82,30 @@ All notable changes to `oxirush-security` are recorded here.
 
 ## 0.3.0 - 2026-10-24
 
-Every call changed from 0.2.0: a key has a type, a value that a
-specification bounds has a type that holds only the values in range, and
-what a type cannot say is a `Result`; no public function panics on its
-arguments. Each item has one path: what both systems share at the root, the
-keys and derivations of each system in `nas_5gs` and `nas_eps`, MILENAGE and
-AKA in `milenage`, the KDF in `kdf`. Keys are wiped when dropped, and each
-operation clears the stack and the registers that it used. Added: keyed
-contexts and batches, the vector code of SNOW 3G, ZUC and AES on x86-64 and
-AArch64, SUCI concealment of profiles A and B and of the NAI format, the
-5GS/EPS key mappings, HASHMME, and the other derivations of TS 33.501 and
-TS 33.401 Annex A.
+### Added
+
+- Keyed contexts and batches.
+- Vector code for SNOW 3G, ZUC and AES on x86-64 and AArch64.
+- SUCI of Profile A and Profile B, also in the NAI format.
+- The keys of a move between 4G and 5G, HASH_MME, and the other derivations of TS 33.501
+  and TS 33.401 Annex A.
+
+### Changed
+
+- **Breaking:** each key and each bounded value has its own type. Functions return a
+  `Result` instead of a panic.
+- **Breaking:** the items of 5G are in `nas_5gs`, those of 4G in `nas_eps`, those of
+  MILENAGE in `milenage`, and what they share is at the root.
+- Keys are wiped when they are dropped, and each operation clears the stack and the
+  registers that it used.
 
 ## 0.2.0 - 2026-09-27
 
-The EPS key hierarchy and NAS security of TS 33.401 (`nas_eps`), the 5GS/EPS
-key mappings, and the module layout by system; MSRV 1.88.
+### Added
+
+- `nas_eps`: the keys and the NAS protection of 4G.
+- The keys of a move between 4G and 5G.
+
+### Changed
+
+- The minimum supported Rust version is 1.88.

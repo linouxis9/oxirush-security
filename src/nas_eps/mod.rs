@@ -15,19 +15,19 @@
    limitations under the License.
 */
 
-//! EPS: the keys of TS 33.401 and their derivations, and NAS integrity
-//! and ciphering.
+//! EPS: key derivation (TS 33.401) and NAS protection.
 //!
-//! The keys that one system maps to the other are derived by TS 33.501,
-//! in both directions: [`nas_5gs`](crate::nas_5gs) has
-//! `derive_mapped_kasme_idle` and `derive_mapped_kasme_handover`, which
-//! return a [`KAsme`], and `derive_mapped_kamf_idle` and
-//! `derive_mapped_kamf_handover`, which take one.
+//! What EPS shares with 5GS is at the [crate root](crate). Keys that differ
+//! between the two systems have different types here and in
+//! [`nas_5gs`](crate::nas_5gs), so the compiler stops a mix-up.
 //!
-//! The algorithms, their inputs and what else 5GS has too are at the
-//! [crate root](crate). Nothing here has the name of an item of
-//! [`nas_5gs`](crate::nas_5gs) by accident: a key of one system does not
-//! compile where the other's is expected.
+//! The keys of a move between the two systems are in
+//! [`nas_5gs`](crate::nas_5gs):
+//!
+//! | Move | Idle mobility | Handover |
+//! |------|---------------|----------|
+//! | 5GS to EPS | [`derive_mapped_kasme_idle`](crate::nas_5gs::derive_mapped_kasme_idle) | [`derive_mapped_kasme_handover`](crate::nas_5gs::derive_mapped_kasme_handover) |
+//! | EPS to 5GS | [`derive_mapped_kamf_idle`](crate::nas_5gs::derive_mapped_kamf_idle) | [`derive_mapped_kamf_handover`](crate::nas_5gs::derive_mapped_kamf_handover) |
 
 mod kdf;
 mod keys;

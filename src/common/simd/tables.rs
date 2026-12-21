@@ -15,15 +15,14 @@
    limitations under the License.
 */
 
-//! The tables of the vector paths, each sixteen octets that a shuffle
-//! instruction indexes with a value below sixteen. They are computed here
-//! from the tables and the constants of the scalar code, which are those
-//! of the specifications.
+//! The tables of the vector code, computed from those of the scalar code.
+//!
+//! Each has sixteen octets, which a shuffle indexes.
 
 use crate::common::snow3g::{SQ_OCTETS, div_alpha_value, mul_alpha_value};
 use crate::common::zuc::{P1, P2, P3, S1_CONSTANT, S1_IN, S1_OUT};
 
-/// SQ of SNOW 3G in sixteen rows: row `i` has SQ of `16 i` to `16 i + 15`.
+// Row `i` has SQ of `16 i` to `16 i + 15`.
 pub(super) const SQ_ROWS: [[u8; 16]; 16] = {
     let mut rows = [[0; 16]; 16];
     let mut index = 0;
@@ -34,10 +33,9 @@ pub(super) const SQ_ROWS: [[u8; 16]; 16] = {
     rows
 };
 
-/// MULα and DIVα of SNOW 3G take an octet to a word and are linear, so the
-/// word of an octet is the sum of the words of its four two-bit digits.
-/// Table `k` has the four words of digit `k`, each with its low octet
-/// first: the octet at `4 d + j` is octet `j` of the word of the digit `d`.
+// MULα and DIVα are linear: the word of an octet is the sum of the words of
+// its four two-bit digits. Table `k` is for digit `k`: octet `j` of the word
+// of the digit `d` is at `4 d + j`.
 const fn alpha_digits(alpha: bool) -> [[u8; 16]; 4] {
     let mut tables = [[0; 16]; 4];
     let mut digit = 0;
@@ -63,23 +61,20 @@ const fn alpha_digits(alpha: bool) -> [[u8; 16]; 4] {
 pub(super) const MUL_ALPHA: [[u8; 16]; 4] = alpha_digits(true);
 pub(super) const DIV_ALPHA: [[u8; 16]; 4] = alpha_digits(false);
 
-/// The octet number within its word, for the four words: what a two-bit
-/// digit times four is added to, to index a table of [`MUL_ALPHA`].
+// The number of each octet within its word, added to `4 d` to index
+// [`MUL_ALPHA`].
 pub(super) const OCTET_OF_WORD: [u8; 16] = [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3];
 
-/// The shuffle that fills each word with its high octet, and with its low
-/// one.
+// Fills each word with its high octet, or with its low one.
 pub(super) const HIGH_OCTETS: [u8; 16] = [3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15];
 pub(super) const LOW_OCTETS: [u8; 16] = [0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12];
 
-/// The shuffles that rotate each word by 8 bits to the right, by 8 to the
-/// left and by 16.
+// Rotates each word by 8 bits to the right, by 8 to the left or by 16.
 pub(super) const ROTATE_RIGHT_8: [u8; 16] = [1, 2, 3, 0, 5, 6, 7, 4, 9, 10, 11, 8, 13, 14, 15, 12];
 pub(super) const ROTATE_LEFT_8: [u8; 16] = [3, 0, 1, 2, 7, 4, 5, 6, 11, 8, 9, 10, 15, 12, 13, 14];
 pub(super) const ROTATE_16: [u8; 16] = [2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13];
 
-/// The shuffle that ShiftRows of AES undoes: after it and a round of AES,
-/// each column of the state is made of the octets of one word.
+// Undoes ShiftRows, so that a round of AES works on the octets of one word.
 pub(super) const INVERSE_SHIFT_ROWS: [u8; 16] = {
     let mut shuffle = [0; 16];
     let mut position = 0;
@@ -91,8 +86,7 @@ pub(super) const INVERSE_SHIFT_ROWS: [u8; 16] = {
     shuffle
 };
 
-/// A four-bit S-box of ZUC, which the scalar code keeps as a word of
-/// sixteen nibbles, as sixteen octets.
+// A four-bit S-box as sixteen octets.
 const fn nibble_table(word: u64) -> [u8; 16] {
     let mut table = [0; 16];
     let mut index = 0;
@@ -106,10 +100,9 @@ const fn nibble_table(word: u64) -> [u8; 16] {
 pub(super) const ZUC_P1: [u8; 16] = nibble_table(P1);
 pub(super) const ZUC_P2: [u8; 16] = nibble_table(P2);
 
-/// The end of S0 of ZUC. With q1 and q2 the nibbles after the first two
-/// rounds, S0 is `((q3 << 4) | q2)` rotated left by five bits, where
-/// `q3 = q1 ^ P3[q2]`. Shifts and rotations are linear, so that is the sum
-/// of a function of q1, [`ZUC_S0_OF_Q1`], and one of q2, [`ZUC_S0_OF_Q2`].
+// The end of S0. With q1 and q2 the nibbles after two rounds, S0 is `((q3 <<
+// 4) | q2)` rotated left by five bits, where `q3 = q1 ^ P3[q2]`. That is the
+// sum of a function of q1 and one of q2.
 pub(super) const ZUC_S0_OF_Q1: [u8; 16] = {
     let mut table = [0; 16];
     let mut q1 = 0;
@@ -130,8 +123,6 @@ pub(super) const ZUC_S0_OF_Q2: [u8; 16] = {
     table
 };
 
-/// The image of an octet under a linear map that is given by the images of
-/// its eight bits.
 const fn linear(columns: &[u8; 8], octet: u8) -> u8 {
     let mut image = 0;
     let mut bit = 0;
@@ -144,8 +135,8 @@ const fn linear(columns: &[u8; 8], octet: u8) -> u8 {
     image
 }
 
-/// A linear map on octets as two tables, of the low nibble and of the high
-/// one, whose sum is the image. `constant` is added to the first.
+// A linear map as a table of the low nibble and one of the high nibble.
+// `constant` is added to the first.
 const fn linear_tables(columns: &[u8; 8], constant: u8) -> ([u8; 16], [u8; 16]) {
     let (mut low, mut high) = ([0; 16], [0; 16]);
     let mut nibble = 0;
@@ -157,32 +148,27 @@ const fn linear_tables(columns: &[u8; 8], constant: u8) -> ([u8; 16], [u8; 16]) 
     (low, high)
 }
 
-/// S1 of ZUC is `OUT(SR(IN(x))) + S1_CONSTANT` with SR the S-box of AES:
-/// the two linear maps, with the constant in the first table of OUT.
+// The linear maps of S1, which is `OUT(SR(IN(x))) + S1_CONSTANT`.
 pub(super) const ZUC_S1_IN: ([u8; 16], [u8; 16]) = linear_tables(&S1_IN, 0);
 pub(super) const ZUC_S1_OUT: ([u8; 16], [u8; 16]) = linear_tables(&S1_OUT, S1_CONSTANT);
 
-/// All ones in the second word.
 pub(super) const SECOND_WORD: [u8; 16] =
     [0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0];
 
-/// An index that a shuffle answers with zero, on x86-64 and on AArch64.
+// An index that a shuffle answers with zero.
 const NONE: u8 = 0x80;
 
-/// The shuffle that gives W1L || W2H and W2L || W1H of ZUC from W1 and W2,
-/// the first two words: the low half of one becomes the high half, above
-/// the high half of the other.
+// W1L || W2H and W2L || W1H from W1 and W2, the first two words.
 pub(super) const ZUC_HALVES: [u8; 16] = [
     6, 7, 0, 1, 2, 3, 4, 5, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE,
 ];
 
-/// L1 and L2 of ZUC on the first and on the second word. L1 adds to a word
-/// its rotations by 2, 10, 18 and 24 bits, and L2 by 8, 14, 22 and 30.
-/// With the word rotated by 2 bits for L1 and by 6 for L2, the others are
-/// rotations by whole octets: [`ZUC_L_OF_WORD`] is the one of the word
-/// itself, by 24 for L1 and by 8 for L2, and [`ZUC_L_OF_BITS`] the three of
-/// the word rotated by bits, by 0, 8 and 16 for L1 and by 8, 16 and 24 for
-/// L2.
+// L1 and L2 on the first and on the second word.
+//
+// L1 adds to a word its rotations by 2, 10, 18 and 24 bits, and L2 by 8, 14,
+// 22 and
+// 30. `ZUC_L_OF_WORD` rotates the word itself by 24 or by 8. `ZUC_L_OF_BITS`
+//     rotates by whole octets the word already rotated by 2 or by 6 bits.
 pub(super) const ZUC_L_OF_WORD: [u8; 16] = [
     1, 2, 3, 0, 7, 4, 5, 6, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE,
 ];
@@ -198,15 +184,13 @@ pub(super) const ZUC_L_OF_BITS: [[u8; 16]; 3] = [
     ],
 ];
 
-/// The octets of a word that go through S0 in ZUC, the first and the third
-/// from the high one: all ones there.
+// All ones in the octets that go through S0.
 pub(super) const ZUC_S0_OCTETS: [u8; 16] = [
     0, 0xff, 0, 0xff, 0, 0xff, 0, 0xff, 0, 0xff, 0, 0xff, 0, 0xff, 0, 0xff,
 ];
 
-/// An octet with its bits in the reverse order is the reverse of its low
-/// nibble, as the high nibble, and the reverse of its high nibble: the
-/// table of the low nibble, then that of the high one.
+// Reverses the bits of an octet: the table of the low nibble, then of the high
+// one.
 pub(super) const REVERSED_BITS: ([u8; 16], [u8; 16]) = {
     let (mut of_low, mut of_high) = ([0; 16], [0; 16]);
     let mut nibble = 0;
@@ -219,10 +203,10 @@ pub(super) const REVERSED_BITS: ([u8; 16], [u8; 16]) = {
     (of_low, of_high)
 };
 
-/// The shuffle that exchanges the two words of each half.
+// Exchanges the two words of each half.
 pub(super) const EXCHANGED_WORDS: [u8; 16] = [4, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15, 8, 9, 10, 11];
 
-/// The shuffles that leave one word, as the low word, and zero elsewhere.
+// Leave one word, as the low word.
 pub(super) const WORD_ALONE: [[u8; 16]; 4] = {
     let mut shuffles = [[NONE; 16]; 4];
     let mut index = 0;
@@ -233,22 +217,19 @@ pub(super) const WORD_ALONE: [[u8; 16]; 4] = {
     shuffles
 };
 
-/// The shuffle that reverses the octets of each half: eight octets of a
-/// message become the word that they are with the high octet first.
+// Reverses the octets of each half.
 pub(super) const REVERSED_HALVES: [u8; 16] = [7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8];
 
-/// The round constants of the key expansion of AES-128 (FIPS 197 §5.2).
+// FIPS 197 §5.2.
 pub(super) const AES_ROUND_CONSTANTS: [u32; 10] =
     [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
 
-/// The shuffle that fills every word with the last one, rotated by an
-/// octet as RotWord of the key expansion rotates it.
+// Fills every word with RotWord of the last one.
 pub(super) const AES_ROTATED_LAST_WORD: [u8; 16] = [
     13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12,
 ];
 
-/// The shuffles that move the words up by one, by two and by three, with
-/// zero in the words that they leave.
+// Move the words up by one, by two and by three.
 pub(super) const WORDS_MOVED_UP: [[u8; 16]; 3] = {
     let mut shuffles = [[NONE; 16]; 3];
     let mut words = 1;

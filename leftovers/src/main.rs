@@ -15,33 +15,15 @@
    limitations under the License.
 */
 
-//! What a public operation of oxirush-security leaves on the stack and in
-//! the registers when it has returned.
+//! What an operation leaves on the stack and in the registers. See `README.md`.
 //!
-//! Each operation runs on a thread of its own, whose stack is first
-//! painted with a pattern below the stack pointer. When the operation has
-//! returned, the registers are stored as it left them and the 256 KiB below
-//! the stack pointer are copied out. The keys of the operation, the values
-//! that it derives from them and its keystream are then looked for in both.
-//! They live on the heap of this program, which passes references alone:
-//! what is found is a copy that the crate, or a crate that it uses, made and
-//! did not wipe.
+//! Each operation runs on a thread of its own, whose stack is painted with a
+//! pattern before. After it, the registers and the 256 KiB below the stack
+//! pointer are copied, and the secrets are looked for in both. The keys live on
+//! the heap, so a secret that is found is a copy that the crate made.
 //!
-//! Every operation runs twice in each form of the code (the vector
-//! instructions of the processor, those of 128 bits alone, and none):
-//!
-//! - without the clearing that follows its work, to see that the scan does
-//!   find what an operation leaves, and to measure how deep the work goes
-//!   below where the clearing starts: the crate says which areas of the
-//!   stack it would have cleared, and the work may use three quarters of
-//!   the deepest of them at most;
-//! - as a program has it. Nothing may be found then, each area that the
-//!   crate cleared is zero, and the vector registers are zero.
-//!
-//! The program fails when one of these does not hold.
-//!
-//! It reads memory below its stack pointer and stores registers from
-//! assembly: it is a test tool for x86-64, and nothing of the crate.
+//! Each operation runs twice in each form of the code: without the clearing, to
+//! see that the search works and to measure the depth, and with it.
 
 #[cfg(not(target_arch = "x86_64"))]
 compile_error!("the scan reads the registers of x86-64");
@@ -66,15 +48,8 @@ const SLACK: usize = 64;
 /// assertions.
 const UNOPTIMIZED: usize = 49152;
 
-/// Whether a piece of work that went `depth` octets deep used more than
-/// three quarters of the `cleared` octets.
-///
-/// The crate clears twice what the deepest work of each kind used where it
-/// was run. A processor that nobody ran it on, a compiler or a new version
-/// of a crate that it uses may go deeper: up to half as deep again, the
-/// scan passes, and beyond that it fails while a quarter of what is
-/// cleared is still not used, so that the figure is raised before an
-/// operation leaves anything.
+// A deeper compiler or processor fails here before it uses all of what is
+// cleared.
 fn too_deep(depth: usize, cleared: usize) -> bool {
     depth * 4 > cleared * 3
 }
@@ -162,11 +137,9 @@ pub fn owned<T>(value: &T) {
     OWNED[1].store(from + size_of::<T>(), Ordering::Relaxed);
 }
 
-/// Note the stack pointer of the caller, and paint the stack below it
-/// once more, up to the stack pointer itself. Each operation is called
-/// from a function that does this just before: what the operation uses of
-/// the stack is below, and what the function did to prepare it, an
-/// allocation or the making of a context, is painted over.
+/// Paints the stack again, just before the operation.
+///
+/// This hides what the caller did to prepare it.
 #[inline(always)]
 pub fn here() {
     let pointer: usize;

@@ -15,30 +15,11 @@
    limitations under the License.
 */
 
-//! MILENAGE of oxirush-security beside three other implementations, on
-//! random subscribers: the `milenage` crate 0.1.6, Open5GS (C) and
-//! free5GC (Go).
+//! MILENAGE compared with three other implementations. See `README.md`.
 //!
 //! ```text
 //! usage: oxirush-security-differential [CASES] [--seed SEED] [--without open5gs|free5gc]
 //! ```
-//!
-//! Each case draws K, OP, RAND, SQN, AMF and SQNMS. The crate computes OPc,
-//! an authentication vector, the check of its AUTN by a USIM, an AUTS for
-//! SQNMS and its reading by the home network, RES\* of 5GS, and the
-//! refusal of the AUTN and of the AUTS with one bit changed. Each other
-//! implementation computes what it has of these with its own functions,
-//! and every value must be the same:
-//!
-//! | Implementation | Its functions |
-//! |----------------|---------------|
-//! | `milenage` 0.1.6 | `Milenage::new_with_op`, `f1`, `f1star`, `f2345`, `f5star`, `compute_res_star` |
-//! | Open5GS | `milenage_opc`, `milenage_generate`, `milenage_check`, `milenage_f1`, `milenage_f2345`, `milenage_auts` of `lib/crypt/milenage.c`, built from the tree that `OPEN5GS` names when this program is built |
-//! | free5GC | `GenerateOPc`, `GenerateAKAParameters`, `GenerateKeysWithAUTN`, `GenerateAUTS`, `ValidateAUTS` of `github.com/free5gc/util/milenage`, in the program of `free5gc/`, which `FREE5GC` names when this one runs |
-//!
-//! The run fails when a value differs, and when Open5GS or free5GC is
-//! missing, unless `--without` names it. A case that differs is printed by
-//! its number and the seed, which draw it again: no key is printed.
 
 use oxirush_security::milenage::{Amf, Auts, K, Milenage, Op, Opc, Sqn};
 use oxirush_security::{Autn, Rand};

@@ -15,21 +15,17 @@
    limitations under the License.
 */
 
-//! The time of several messages at once, each with its own key and COUNT,
-//! as an AMF, an MME or a load generator has them.
+//! Several messages at once, each with its own key and COUNT.
 //!
 //! ```sh
 //! cargo bench --bench batch                    # every case
-//! cargo bench --bench batch -- 16x64           # sixteen messages of 64 octets
-//! cargo bench --bench batch -- 128-EEA3/single # those whose name has it
+//! cargo bench --bench batch -- 16x64           # 16 messages of 64 octets
+//! cargo bench --bench batch -- 128-EEA3/single # one algorithm and form
 //! ```
 //!
-//! A benchmark is `<messages>x<octets>/algorithm/form`. The form `single` is
-//! one call of the single-message function for each message, and `batch`
-//! one call of the function of several messages for all of them. The forms
-//! `single-context` and `batch-context` do the same from a keyed context
-//! for each message, which has what its algorithm computes from the key
-//! alone.
+//! A benchmark is `MESSAGESxOCTETS/algorithm/form`. `single` is a call for each
+//! message, and `batch` one call for all. `single-context` and `batch-context`
+//! use a context for each message.
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group};
 use oxirush_security::batch::{self, CipherJob, MacJob};

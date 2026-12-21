@@ -15,24 +15,19 @@
    limitations under the License.
 */
 
-//! The time of MILENAGE for one subscriber, beside that of the `milenage`
-//! crate 0.1.6.
+//! MILENAGE for one or several subscribers, beside the `milenage` crate 0.1.6.
 //!
 //! ```sh
 //! cargo bench --bench milenage                  # every case
-//! cargo bench --bench milenage -- f2345         # those whose name has it
+//! cargo bench --bench milenage -- f2345         # one function
 //! ```
 //!
-//! A benchmark is `milenage/implementation/function`: one call, from K and
-//! OPc. `milenage/N/function/form` is the vectors or the AUTN checks of N
-//! subscribers, each with its K: `single` is a call for each, `batch` one
-//! call of `batch::authentication_vectors` or `batch::check_autn` for all. `oxirush` is this crate, on the AES instructions of the processor
-//! where it has them; `milenage-0.1.6` is the `milenage` crate, whose AES is
-//! that of the `aes` crate 0.8, which finds the AES instructions itself.
-//! With the hooks of the crate and `FORM=scalar`, this crate runs its code
-//! for a processor without them: the `aes` crate 0.9, which finds the
-//! instructions too unless it is built with `--cfg aes_backend="soft"`, as
-//! the `aes` crate 0.8 is with `--cfg aes_force_soft`.
+//! - `milenage/implementation/function` is one call.
+//! - `milenage/N/function/form` is for N subscribers: `single` is a call for
+//!   each, and `batch` one call for all.
+//!
+//! Both crates find the AES instructions at run time. `README.md` has the
+//! builds without them.
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group};
 use oxirush_security::batch::{self, AutnJob, VectorJob};

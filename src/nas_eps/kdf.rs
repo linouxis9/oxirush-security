@@ -15,7 +15,7 @@
    limitations under the License.
 */
 
-//! EPS key derivation per 3GPP TS 33.401 Annex A.
+//! The key derivations of TS 33.401 Annex A.
 
 use super::keys::{
     AccessKey, CkPrime, CkSrvcc, IkPrime, IkSrvcc, KAsme, KEnb, KNasEnc, KNasInt, KRrcEnc, KRrcInt,
@@ -31,7 +31,7 @@ use oxirush_utils::identity::Algorithm;
 use oxirush_utils::identity::Plmn;
 use zeroize::Zeroizing;
 
-/// FC of the algorithm key derivation function (TS 33.401 Annex A.7).
+// TS 33.401 Annex A.7.
 const FC_ALGORITHM_KEY: u8 = 0x15;
 
 fn ck_ik(ck: &Ck, ik: &Ik) -> Zeroizing<[u8; 32]> {
@@ -41,8 +41,7 @@ fn ck_ik(ck: &Ck, ik: &Ik) -> Zeroizing<[u8; 32]> {
     key
 }
 
-/// The two keys of 128 bits that 256 derived bits are: the most
-/// significant half, then the least significant one.
+// The most significant half first.
 fn halves(full: Zeroizing<[u8; 32]>) -> ([u8; 16], [u8; 16]) {
     let (first, second) = full.split_at(16);
     (
@@ -51,9 +50,12 @@ fn halves(full: Zeroizing<[u8; 32]>) -> ([u8; 16], [u8; 16]) {
     )
 }
 
-/// Derive KASME from CK || IK, the serving network identity and the AUTN of
-/// the authentication, whose SQN xor AK the derivation takes (TS 33.401
-/// Annex A.2, FC=0x10).
+/// Derives KASME from CK and IK, in the home network and the UE (TS 33.401
+/// Annex A.2).
+///
+/// `autn` is the AUTN of the authentication.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::milenage::{Amf, K, Milenage, Opc, Sqn};
@@ -81,11 +83,12 @@ pub fn derive_kasme(ck: &Ck, ik: &Ik, serving_network: Plmn, autn: &Autn) -> KAs
     })
 }
 
-/// Derive KeNB from KASME and the uplink NAS COUNT (Annex A.3, FC=0x11).
+/// Derives KeNB from KASME (TS 33.401 Annex A.3).
 ///
-/// `ul_nas_count` is the uplink NAS COUNT of the message that started the
-/// derivation, as a [`NasCount`]. At a handover from 5GS it is
-/// [`AccessKeyCount::Handover`] (TS 33.501 §8.3.2).
+/// `ul_nas_count` is the uplink [`NasCount`] of the message that led to the
+/// derivation. Use [`AccessKeyCount::Handover`] for a handover from 5GS.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_security::NasCount;
@@ -106,20 +109,24 @@ pub fn derive_kenb(kasme: &KAsme, ul_nas_count: impl Into<AccessKeyCount>) -> KE
     })
 }
 
-/// Derive NH from KASME (Annex A.4, FC=0x12). `sync_input` is KeNB for the
-/// first NH, and the NH before it for each one after.
+/// Derives the next NH, the Next Hop key of a handover (TS 33.401 Annex A.4).
+///
+/// `sync_input` is KeNB for the first NH, then the previous NH.
 pub fn derive_nh(kasme: &KAsme, sync_input: &impl AccessKey) -> Nh {
     wipe::derivation(|| Nh::new(&derive(kasme.as_octets(), 0x12, &[sync_input.key_octets()])))
 }
 
-/// Derive KeNB* for a target cell (Annex A.5, FC=0x13). The target eNB
-/// takes it as its KeNB.
+/// Derives KeNB\*, which becomes the KeNB of a target eNB (TS 33.401 Annex
+/// A.5).
 ///
-/// `base_key` is KeNB for horizontal derivation or NH for vertical derivation.
-/// EARFCN-DL uses two octets through 65535 and three above that.
+/// - `base_key` is NH if the NCC increases, and the current KeNB otherwise.
+/// - `pci` is the physical cell identity of the target, 0 to 503.
+/// - `earfcn_dl` is the downlink EARFCN of the target, 0 to 262143.
 ///
-/// A `pci` above 503 or an `earfcn_dl` above 262143 is
-/// [`SecurityError::OutOfRange`].
+/// # Errors
+///
+/// [`OutOfRange`](SecurityError::OutOfRange) if `pci` or `earfcn_dl` is too
+/// large.
 pub fn derive_kenb_star(
     base_key: &impl AccessKey,
     pci: u16,
@@ -151,8 +158,7 @@ pub fn derive_kenb_star(
     })
 }
 
-/// Derive KNASenc, the NAS ciphering key of `algorithm`, from KASME
-/// (TS 33.401 Annex A.7, algorithm type distinguisher 0x01).
+/// Derives KNASenc, the NAS ciphering key of `algorithm` (TS 33.401 Annex A.7).
 pub fn derive_knas_enc(kasme: &KAsme, algorithm: Algorithm) -> KNasEnc {
     wipe::derivation(|| {
         let key = algorithm_key(kasme.as_octets(), FC_ALGORITHM_KEY, 0x01, algorithm.into());
@@ -160,8 +166,7 @@ pub fn derive_knas_enc(kasme: &KAsme, algorithm: Algorithm) -> KNasEnc {
     })
 }
 
-/// Derive KNASint, the NAS integrity key of `algorithm`, from KASME
-/// (TS 33.401 Annex A.7, algorithm type distinguisher 0x02).
+/// Derives KNASint, the NAS integrity key of `algorithm` (TS 33.401 Annex A.7).
 pub fn derive_knas_int(kasme: &KAsme, algorithm: Algorithm) -> KNasInt {
     wipe::derivation(|| {
         let key = algorithm_key(kasme.as_octets(), FC_ALGORITHM_KEY, 0x02, algorithm.into());
@@ -169,13 +174,11 @@ pub fn derive_knas_int(kasme: &KAsme, algorithm: Algorithm) -> KNasInt {
     })
 }
 
-/// Derive KRRCenc, the RRC ciphering key of `algorithm`, from KeNB
-/// (TS 33.401 Annex A.7, algorithm type distinguisher 0x03).
+/// Derives KRRCenc, the RRC ciphering key of `algorithm` (TS 33.401 Annex A.7).
 ///
-/// The keys of an SgNB come from S-KgNB with the function of TS 33.501
-/// (TS 33.401 Annex A.19): [`derive_skgnb`] gives it as the key that
-/// [`nas_5gs::derive_krrc_enc`](crate::nas_5gs::derive_krrc_enc) and the
-/// three beside it take.
+/// For an SgNB, use
+/// [`nas_5gs::derive_krrc_enc`](crate::nas_5gs::derive_krrc_enc) with the key
+/// of [`derive_skgnb`]. The other three keys work in the same way.
 pub fn derive_krrc_enc(kenb: &KEnb, algorithm: Algorithm) -> KRrcEnc {
     wipe::derivation(|| {
         let key = algorithm_key(kenb.as_octets(), FC_ALGORITHM_KEY, 0x03, algorithm.into());
@@ -183,8 +186,7 @@ pub fn derive_krrc_enc(kenb: &KEnb, algorithm: Algorithm) -> KRrcEnc {
     })
 }
 
-/// Derive KRRCint, the RRC integrity key of `algorithm`, from KeNB
-/// (TS 33.401 Annex A.7, algorithm type distinguisher 0x04).
+/// Derives KRRCint, the RRC integrity key of `algorithm` (TS 33.401 Annex A.7).
 pub fn derive_krrc_int(kenb: &KEnb, algorithm: Algorithm) -> KRrcInt {
     wipe::derivation(|| {
         let key = algorithm_key(kenb.as_octets(), FC_ALGORITHM_KEY, 0x04, algorithm.into());
@@ -192,8 +194,8 @@ pub fn derive_krrc_int(kenb: &KEnb, algorithm: Algorithm) -> KRrcInt {
     })
 }
 
-/// Derive KUPenc, the user plane ciphering key of `algorithm`, from KeNB
-/// (TS 33.401 Annex A.7, algorithm type distinguisher 0x05).
+/// Derives KUPenc, the user plane ciphering key of `algorithm` (TS 33.401 Annex
+/// A.7).
 pub fn derive_kup_enc(kenb: &KEnb, algorithm: Algorithm) -> KUpEnc {
     wipe::derivation(|| {
         let key = algorithm_key(kenb.as_octets(), FC_ALGORITHM_KEY, 0x05, algorithm.into());
@@ -201,8 +203,8 @@ pub fn derive_kup_enc(kenb: &KEnb, algorithm: Algorithm) -> KUpEnc {
     })
 }
 
-/// Derive KUPint, the user plane integrity key of `algorithm`, from KeNB
-/// (TS 33.401 Annex A.7, algorithm type distinguisher 0x06).
+/// Derives KUPint, the user plane integrity key of `algorithm` (TS 33.401 Annex
+/// A.7).
 pub fn derive_kup_int(kenb: &KEnb, algorithm: Algorithm) -> KUpInt {
     wipe::derivation(|| {
         let key = algorithm_key(kenb.as_octets(), FC_ALGORITHM_KEY, 0x06, algorithm.into());
@@ -210,7 +212,8 @@ pub fn derive_kup_int(kenb: &KEnb, algorithm: Algorithm) -> KUpInt {
     })
 }
 
-/// Map KASME to CK' and IK' at handover (TS 33.401 Annex A.8, FC=0x16).
+/// Derives CK' and IK' from KASME, for a handover to UTRAN or GERAN (TS 33.401
+/// Annex A.8).
 pub fn derive_ck_ik_handover(kasme: &KAsme, dl_nas_count: NasCount) -> (CkPrime, IkPrime) {
     wipe::derivation(|| {
         let count = dl_nas_count.get().to_be_bytes();
@@ -219,8 +222,9 @@ pub fn derive_ck_ik_handover(kasme: &KAsme, dl_nas_count: NasCount) -> (CkPrime,
     })
 }
 
-/// Derive the NAS token of a mobility to UTRAN or GERAN (Annex A.9,
-/// FC=0x17). [`NasToken::transmitted`] is the two octets that are sent.
+/// Derives the NAS token of a move to UTRAN or GERAN (TS 33.401 Annex A.9).
+///
+/// Send the octets of [`NasToken::transmitted`].
 pub fn derive_nas_token(kasme: &KAsme, ul_nas_count: NasCount) -> NasToken {
     wipe::derivation(|| {
         let count = ul_nas_count.get().to_be_bytes();
@@ -228,7 +232,8 @@ pub fn derive_nas_token(kasme: &KAsme, ul_nas_count: NasCount) -> NasToken {
     })
 }
 
-/// Map CK || IK to K'ASME at handover (Annex A.10, FC=0x18).
+/// Derives K'ASME from CK and IK, for a handover from UTRAN or GERAN (TS 33.401
+/// Annex A.10).
 pub fn derive_kasme_handover(ck: &Ck, ik: &Ik, nonce_mme: u32) -> KAsme {
     wipe::derivation(|| {
         let nonce = nonce_mme.to_be_bytes();
@@ -236,7 +241,8 @@ pub fn derive_kasme_handover(ck: &Ck, ik: &Ik, nonce_mme: u32) -> KAsme {
     })
 }
 
-/// Map CK || IK to K'ASME at idle mobility (Annex A.11, FC=0x19).
+/// Derives K'ASME from CK and IK, for idle mobility from UTRAN or GERAN (TS
+/// 33.401 Annex A.11).
 pub fn derive_kasme_idle_mobility(ck: &Ck, ik: &Ik, nonce_ue: u32, nonce_mme: u32) -> KAsme {
     wipe::derivation(|| {
         let parameters: [&[u8]; 2] = [&nonce_ue.to_be_bytes(), &nonce_mme.to_be_bytes()];
@@ -244,9 +250,10 @@ pub fn derive_kasme_idle_mobility(ck: &Ck, ik: &Ik, nonce_ue: u32, nonce_mme: u3
     })
 }
 
-/// Derive CKSRVCC and IKSRVCC from KASME, or from the KASME_SRVCC that
-/// [`nas_5gs::derive_kasme_srvcc`](crate::nas_5gs::derive_kasme_srvcc)
-/// gives (Annex A.12, FC=0x1A).
+/// Derives CKSRVCC and IKSRVCC from KASME (TS 33.401 Annex A.12).
+///
+/// For SRVCC from 5GS, use the key of
+/// [`nas_5gs::derive_kasme_srvcc`](crate::nas_5gs::derive_kasme_srvcc).
 pub fn derive_ck_ik_srvcc(kasme: &KAsme, dl_nas_count: NasCount) -> (CkSrvcc, IkSrvcc) {
     wipe::derivation(|| {
         let count = dl_nas_count.get().to_be_bytes();
@@ -255,7 +262,8 @@ pub fn derive_ck_ik_srvcc(kasme: &KAsme, dl_nas_count: NasCount) -> (CkSrvcc, Ik
     })
 }
 
-/// Map KASME to CK' and IK' at idle mobility (Annex A.13, FC=0x1B).
+/// Derives CK' and IK' from KASME, for idle mobility to UTRAN or GERAN (TS
+/// 33.401 Annex A.13).
 pub fn derive_ck_ik_idle_mobility(kasme: &KAsme, ul_nas_count: NasCount) -> (CkPrime, IkPrime) {
     wipe::derivation(|| {
         let count = ul_nas_count.get().to_be_bytes();
@@ -264,8 +272,8 @@ pub fn derive_ck_ik_idle_mobility(kasme: &KAsme, ul_nas_count: NasCount) -> (CkP
     })
 }
 
-/// Derive S-KeNB, the key of a secondary eNB, which takes it as its KeNB
-/// (Annex A.15, FC=0x1C).
+/// Derives S-KeNB, which becomes the KeNB of a secondary eNB (TS 33.401 Annex
+/// A.15).
 pub fn derive_skenb(kenb: &KEnb, scg_counter: u16) -> KEnb {
     wipe::derivation(|| {
         KEnb::new(&derive(
@@ -276,8 +284,8 @@ pub fn derive_skenb(kenb: &KEnb, scg_counter: u16) -> KEnb {
     })
 }
 
-/// Derive S-KgNB, the key of a secondary gNB, which takes it as its KgNB:
-/// the derivation of [`derive_skenb`] (Annex A.15, FC=0x1C).
+/// Derives S-KgNB, which becomes the KgNB of a secondary gNB (TS 33.401 Annex
+/// A.15).
 pub fn derive_skgnb(kenb: &KEnb, scg_counter: u16) -> KGnb {
     wipe::derivation(|| {
         KGnb::new(&derive(
@@ -288,7 +296,7 @@ pub fn derive_skgnb(kenb: &KEnb, scg_counter: u16) -> KGnb {
     })
 }
 
-/// Derive LWIP-PSK for LTE/WLAN integration (Annex A.16, FC=0x1E).
+/// Derives LWIP-PSK, for LTE/WLAN integration (TS 33.401 Annex A.16).
 pub fn derive_lwip_psk(kenb: &KEnb, lwip_counter: u16) -> LwipPsk {
     wipe::derivation(|| {
         LwipPsk::new(&derive(
@@ -299,12 +307,17 @@ pub fn derive_lwip_psk(kenb: &KEnb, lwip_counter: u16) -> LwipPsk {
     })
 }
 
-/// Derive K_n for IOPS subscriber key separation (Annex A.17, FC=0x1D).
-/// `mk` is the master key, `f_n` the operator-proprietary f(n) value and
-/// `imsi` its encoded IMSI.
+/// Derives K_n, which separates the subscriber keys of an IOPS network (TS
+/// 33.401 Annex A.17).
 ///
-/// An `f_n` or an `imsi` longer than 65535 octets is
-/// [`SecurityError::InputTooLong`].
+/// - `mk` is the master key.
+/// - `f_n` is the value of f(n), which the operator defines.
+/// - `imsi` is the encoded IMSI.
+///
+/// # Errors
+///
+/// [`InputTooLong`](SecurityError::InputTooLong) if `f_n` or `imsi` is longer
+/// than 65,535 octets.
 pub fn derive_kn(mk: &[u8], f_n: &[u8], imsi: &[u8]) -> Result<Kn, SecurityError> {
     wipe::derivation(|| {
         let (f_n, imsi) = (checked_parameter(f_n)?, checked_parameter(imsi)?);
@@ -312,7 +325,7 @@ pub fn derive_kn(mk: &[u8], f_n: &[u8], imsi: &[u8]) -> Result<Kn, SecurityError
     })
 }
 
-/// Derive S-KWT for LTE/WLAN aggregation (Annex A.18, FC=0x1F).
+/// Derives S-KWT, for LTE/WLAN aggregation (TS 33.401 Annex A.18).
 pub fn derive_skwt(kenb: &KEnb, wt_counter: u16) -> SKwt {
     wipe::derivation(|| {
         SKwt::new(&derive(
@@ -323,11 +336,10 @@ pub fn derive_skwt(kenb: &KEnb, wt_counter: u16) -> SKwt {
     })
 }
 
-/// Compute HASHMME or HASHUE over a plain ATTACH REQUEST or TRACKING AREA
-/// UPDATE REQUEST (TS 33.401 Annex I.2).
+/// Computes HASH_MME or HASH_UE of an ATTACH REQUEST or a TRACKING AREA UPDATE
+/// REQUEST (TS 33.401 Annex I.2).
 ///
-/// The KDF key is 256 zero bits and S is the unprotected message as sent on
-/// the uplink, without an FC octet. The hash is the 64 least significant bits.
+/// `plain_request` is the message without NAS protection, as the UE sent it.
 pub fn compute_hash_mme(plain_request: &[u8]) -> [u8; 8] {
     let full = kdf(&[0; 32], plain_request);
     let mut hash = [0; 8];
