@@ -36,6 +36,8 @@
 
 - **Breaking:** `derive_kamf_prime()` and `KamfMobilityDirection`: use
   `derive_kamf_prime_idle()` or `derive_kamf_prime_handover()`.
+- **Breaking:** `SecurityError::UnsupportedAlgorithm`: `Algorithm::try_from(number)?` returns the
+  error of oxirush-utils, which `?` converts.
 - **Breaking:** `kdf::build_s()`: `kdf::kdf()` takes FC and the parameters. A parameter can be
   a key, and `build_s()` left it in freed heap.
 - **Breaking:** `VectorJob::into_vector()` and `AutnJob::into_response()`, which left a copy

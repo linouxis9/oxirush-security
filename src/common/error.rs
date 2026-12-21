@@ -40,7 +40,8 @@ pub enum SecurityError {
     /// An identity is not valid.
     ///
     /// No function returns this. It is for a `?` of your own on an error of
-    /// [`identity`](crate::identity).
+    /// [`identity`](crate::identity), such as that of
+    /// [`Algorithm::try_from`](crate::identity::Algorithm).
     Identity(oxirush_utils::identity::Error),
     /// A parameter of a key derivation is too long for its two-octet length.
     InputTooLong {
@@ -59,11 +60,6 @@ pub enum SecurityError {
         /// The value given.
         got: u64,
     },
-    /// The number is not an algorithm. Only 0 to 3 are.
-    ///
-    /// No function returns this. It is for your own
-    /// `Algorithm::try_from(x).map_err(SecurityError::UnsupportedAlgorithm)`.
-    UnsupportedAlgorithm(u8),
     /// The length in bits is longer than the buffer.
     BitLengthExceedsData {
         /// The number of bits given.
@@ -107,9 +103,6 @@ impl core::fmt::Display for SecurityError {
                 f,
                 "invalid {field}: expected at most {maximum}, found {got}"
             ),
-            Self::UnsupportedAlgorithm(identifier) => {
-                write!(f, "invalid algorithm: expected 0 to 3, found {identifier}")
-            }
             Self::BitLengthExceedsData { bits, octets } => write!(
                 f,
                 "invalid bit length: expected at most the bits of {octets} octets, found {bits}"
@@ -140,6 +133,7 @@ impl From<oxirush_utils::identity::Error> for SecurityError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oxirush_utils::identity::Algorithm;
 
     /// An error of an identity has it as its source, and no other has one.
     #[test]
@@ -188,8 +182,8 @@ mod tests {
                 "invalid NAS COUNT: expected at most 16777215, found 16777216",
             ),
             (
-                SecurityError::UnsupportedAlgorithm(5),
-                "invalid algorithm: expected 0 to 3, found 5",
+                SecurityError::from(Algorithm::try_from(5).unwrap_err()),
+                "invalid algorithm: expected at most 3, found 5",
             ),
             (
                 SecurityError::BitLengthExceedsData {

@@ -459,10 +459,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let order = [Algorithm::Snow3g, Algorithm::Aes];
     assert_eq!(select_integrity_algorithm(0x60, &order), Some(Algorithm::Snow3g));
 
-    // An identity from a message, which ciphering and integrity share: 4 to 7
-    // are reserved, and given back
-    assert_eq!(Algorithm::try_from(2), Ok(Algorithm::Aes));
-    assert_eq!(Algorithm::try_from(5), Err(5));
+    // An identity from a message, which ciphering and integrity share. 4 to 7
+    // are reserved
+    assert_eq!(Algorithm::try_from(2)?, Algorithm::Aes);
+    assert!(Algorithm::try_from(5).is_err());
     Ok(())
 }
 ```
