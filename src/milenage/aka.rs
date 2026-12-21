@@ -332,19 +332,22 @@ impl Milenage {
     /// }
     /// ```
     pub fn answer_challenge(&self, rand: &Rand, autn: &Autn, sqn_ms: &Sqn) -> ChallengeAnswer {
-        let Ok(response) = self.check_autn(rand, autn) else {
-            return ChallengeAnswer::MacFailure;
-        };
-        if !response.amf().separation_bit() {
-            return ChallengeAnswer::NotSeparated;
-        }
-        if response.sqn().get() <= sqn_ms.get() {
-            return ChallengeAnswer::SynchFailure {
-                sqn: response.sqn().clone(),
-                auts: self.auts(rand, sqn_ms),
+        // All of it in one `run`, which clears the response that it moves.
+        self.run(rand, |temp| {
+            let Ok(response) = response(temp, rand, autn) else {
+                return ChallengeAnswer::MacFailure;
             };
-        }
-        ChallengeAnswer::Accepted(response)
+            if !response.amf().separation_bit() {
+                return ChallengeAnswer::NotSeparated;
+            }
+            if response.sqn().get() <= sqn_ms.get() {
+                return ChallengeAnswer::SynchFailure {
+                    sqn: response.sqn().clone(),
+                    auts: auts(temp, sqn_ms),
+                };
+            }
+            ChallengeAnswer::Accepted(response)
+        })
     }
 }
 

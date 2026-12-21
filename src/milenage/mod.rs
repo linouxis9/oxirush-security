@@ -83,6 +83,7 @@ pub use kernel::Constants;
 pub use values::{Ak, AkStar, Amf, Auts, K, MacA, MacS, Op, Opc, Res, Sqn, Xres};
 
 use crate::common::keys::{Ck, Ik, Rand};
+use crate::common::wipe;
 use core::fmt;
 use kernel::{Temp, high_48, high_64, low_64, with_kernel};
 
@@ -130,11 +131,11 @@ impl Milenage {
 
     /// Creates a subscriber with constants that its operator chose.
     pub fn with_constants(k: &K, opc: &Opc, constants: Constants) -> Self {
-        Self {
+        wipe::words(|| Self {
             k: k.clone(),
             opc: opc.clone(),
             constants,
-        }
+        })
     }
 
     /// Returns the constants.

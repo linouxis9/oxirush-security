@@ -26,7 +26,7 @@ use oxirush_security::batch::{self, CipherJob, MacJob};
 use oxirush_security::eap_aka_prime;
 use oxirush_security::identity::Algorithm;
 use oxirush_security::identity::{Plmn, Supi};
-use oxirush_security::kdf::{extract_128, kdf};
+use oxirush_security::kdf::{derive_algorithm_key, extract_128, kdf};
 use oxirush_security::nas_5gs::{self, NasConnection};
 use oxirush_security::{
     AccessKeyCount, Autn, Bearer, CipheringContext, Ck, Direction, Ik, IntegrityContext, NasCount,
@@ -790,6 +790,28 @@ fn derivations(cases: &mut Cases) {
             crate::owned(&value);
         },
     );
+    // KAUSF is the first half of the EMSK
+    let keys = kept(eap_aka_prime::Keys::derive(ck_prime, ik_prime, b"0"));
+    let emsk = &keys.emsk().as_octets()[..32];
+    let of_emsk = vec![secret("the first half of the EMSK", emsk)];
+    cases.add("eap_aka_prime::Keys::kausf", 1, of_emsk, move || {
+        crate::here();
+        let value = spare(black_box(keys).kausf());
+        crate::owned(&value);
+    });
+    let packet: &'static [u8] = kept([0x5a; 60]);
+    let k_aut = keys.k_aut();
+    derivation(
+        cases,
+        "eap_aka_prime::KAut::mac",
+        k_aut.as_octets(),
+        Some(packet.to_vec()),
+        move || {
+            crate::here();
+            let value = spare(black_box(k_aut).mac(packet));
+            crate::owned(&value);
+        },
+    );
     let s_res = s(0x6b, &[sn, rand.as_octets(), res]);
     derivation(
         cases,
@@ -1217,6 +1239,18 @@ fn derivations(cases: &mut Cases) {
         let value = spare(kdf(black_box(master), &message));
         crate::owned(&value);
     });
+    let s_key = s(0x69, &[&[0x02], &[0x02]]);
+    derivation(
+        cases,
+        "kdf::derive_algorithm_key",
+        master,
+        Some(s_key),
+        move || {
+            crate::here();
+            let value = spare(derive_algorithm_key(black_box(master), 0x69, 0x02, 0x02));
+            crate::owned(&value);
+        },
+    );
     let derived: &'static [u8; 32] = kept(core::array::from_fn(|at| 0xbb ^ (at as u8 * 5)));
     let of_derived = vec![secret("the 256 bits that are derived", derived)];
     cases.add("kdf::extract_128", 1, of_derived, move || {
@@ -1248,6 +1282,14 @@ fn comparisons(cases: &mut Cases) {
         let value = spare(black_box(xres_star).accepts(black_box(res_star)));
         crate::owned(&value);
     });
+    let hxres_star = kept(nas_5gs::HxresStar::new(expected));
+    let hres_star = kept(nas_5gs::HresStar::new(expected));
+    let of_hash = vec![secret("HXRES*", expected)];
+    cases.add("HxresStar::accepts", 1, of_hash, move || {
+        crate::here();
+        let value = spare(black_box(hxres_star).accepts(black_box(hres_star)));
+        crate::owned(&value);
+    });
     let of_key = vec![secret("KAMF", kamf.as_octets())];
     cases.add("a key == a key", 1, of_key, move || {
         crate::here();
@@ -1260,7 +1302,7 @@ fn comparisons(cases: &mut Cases) {
 /// and the authentication of TS 33.102 on them, with what they handle of K
 /// and OPc that they do not return.
 fn milenage(cases: &mut Cases) {
-    use oxirush_security::milenage::{Amf, Auts, K, Milenage, Op, Opc, Sqn};
+    use oxirush_security::milenage::{Amf, Auts, Constants, K, Milenage, Op, Opc, Sqn};
     let k_octets: [u8; 16] = octets("465b5ce8b199b49faa5f0a2ee238a6bc");
     let opc_octets: [u8; 16] = octets("cd63cb71954a9f4e48a5994e37a02baf");
     let (rand_octets, sqn_octets, amf_octets): ([u8; 16], [u8; 6], [u8; 2]) = (
@@ -1296,11 +1338,34 @@ fn milenage(cases: &mut Cases) {
     wrong[13] ^= 1;
     let wrong_auts = kept(Auts::new(&wrong));
 
+    // An AUTN with the separation bit, and the SQN before that of the vector
+    let separated = Amf::new(&[0x80, 0x00]);
+    let accepted = subscriber.authentication_vector(rand, sqn, &separated);
+    let accepted = kept(accepted.autn().clone());
+    let sqn_ms = kept(Sqn::try_from(sqn.get() - 1).expect("48 bits"));
+
     let mut of_op = aes_secrets(&k_octets);
     of_op.push(secret("OP", op.as_octets()));
     cases.add("Opc::from_op", 3, of_op, move || {
         crate::here();
         let value = spare(Opc::from_op(black_box(k), black_box(op)));
+        crate::owned(&value);
+    });
+    let opc = kept(Opc::new(&opc_octets));
+    let of_subscriber = vec![secret("K", &k_octets), secret("OPc", &opc_octets)];
+    cases.add("Milenage::new", 1, of_subscriber.clone(), move || {
+        crate::here();
+        let value = spare(Milenage::new(black_box(k), black_box(opc)));
+        crate::owned(&value);
+    });
+    cases.add("Milenage::with_constants", 1, of_subscriber, move || {
+        crate::here();
+        let constants = Constants::default();
+        let value = spare(Milenage::with_constants(
+            black_box(k),
+            black_box(opc),
+            constants,
+        ));
         crate::owned(&value);
     });
     macro_rules! function {
@@ -1347,6 +1412,10 @@ fn milenage(cases: &mut Cases) {
         .check_autn(rand, autn));
     function!("Milenage::check_autn of a wrong AUTN", secrets, |m| m
         .check_autn(rand, wrong_autn));
+    function!("Milenage::answer_challenge, accepted", secrets, |m| m
+        .answer_challenge(rand, accepted, sqn_ms));
+    function!("Milenage::answer_challenge, a used SQN", secrets, |m| m
+        .answer_challenge(rand, accepted, sqn));
     function!("Milenage::auts", of_auts, |m| m.auts(rand, sqn));
     function!("Milenage::verify_auts", of_auts, |m| m
         .verify_auts(rand, auts));
@@ -1445,7 +1514,8 @@ fn milenage(cases: &mut Cases) {
 /// whose intermediate values the Annex gives.
 fn suci(cases: &mut Cases) {
     use nas_5gs::{
-        EphemeralPrivateKey, HomeNetworkPrivateKey, Protection, conceal_imsi, deconceal,
+        EphemeralPrivateKey, HomeNetworkPrivateKey, Protection, conceal_imsi, conceal_nai,
+        deconceal,
     };
     use oxirush_security::identity::{NaiSuci, RoutingIndicator, Suci};
     let h = |hexadecimal: &str| hex::decode(hexadecimal).expect("hexadecimal digits");
@@ -1563,6 +1633,47 @@ fn suci(cases: &mut Cases) {
             ));
             crate::owned(&suci);
             assert!(suci.is_ok(), "a concealment");
+        },
+    );
+    let subscriber = kept(Supi::parse("nai-user17@example.com").expect("a NAI"));
+    cases.add(
+        "conceal_nai with its ephemeral key, Profile A",
+        1,
+        secrets_ephemeral_a.clone(),
+        move || {
+            let protection = Protection::EciesWithEphemeral {
+                key_id: 27,
+                key: public_a,
+                ephemeral: ephemeral_a,
+            };
+            crate::here();
+            let routing = RoutingIndicator::default();
+            let suci = spare(conceal_nai(black_box(subscriber), routing, protection));
+            crate::owned(&suci);
+            assert!(suci.is_ok(), "a concealment");
+        },
+    );
+    let of_ephemeral = secrets_ephemeral_a[..2].to_vec();
+    cases.add(
+        "EphemeralPrivateKey::profile_a",
+        1,
+        of_ephemeral.clone(),
+        move || {
+            crate::here();
+            let value = spare(EphemeralPrivateKey::profile_a(black_box(
+                ephemeral_octets_a,
+            )));
+            crate::owned(&value);
+        },
+    );
+    cases.add(
+        "EphemeralPrivateKey::public_key, Profile A",
+        1,
+        of_ephemeral,
+        move || {
+            crate::here();
+            let value = spare(black_box(ephemeral_a).public_key());
+            crate::owned(&value);
         },
     );
     cases.add(
@@ -1685,6 +1796,35 @@ fn suci(cases: &mut Cases) {
             assert!(suci.is_ok(), "a concealment");
         },
     );
+    let of_ephemeral = vec![
+        secret("the ephemeral private key", ephemeral_octets_b),
+        secret(
+            "the ephemeral private key, as a number",
+            &low_first(ephemeral_octets_b),
+        ),
+    ];
+    cases.add(
+        "EphemeralPrivateKey::profile_b",
+        1,
+        of_ephemeral.clone(),
+        move || {
+            crate::here();
+            let value = spare(EphemeralPrivateKey::profile_b(black_box(
+                ephemeral_octets_b,
+            )));
+            crate::owned(&value);
+        },
+    );
+    cases.add(
+        "EphemeralPrivateKey::public_key, Profile B",
+        1,
+        of_ephemeral,
+        move || {
+            crate::here();
+            let value = spare(black_box(ephemeral_b).public_key());
+            crate::owned(&value);
+        },
+    );
     cases.add(
         "EphemeralPrivateKey::shared_secret, Profile B",
         1,
@@ -1726,4 +1866,79 @@ fn suci(cases: &mut Cases) {
         crate::owned(&supi);
         assert!(supi.is_ok(), "its key");
     });
+}
+
+/// Public functions that compute nothing with a key: those of a value that is
+/// no key, and those that make a job, move its result or return a part of a
+/// value.
+const WITHOUT_A_KEY: &str = "
+    AccessKeyCount::get Bearer::get Bearer::new NasCount::estimate
+    NasCount::estimate_from_low_bits NasCount::from_parts NasCount::get
+    NasCount::new NasCount::next NasCount::overflow NasCount::sequence_number
+    NasCount::wrapping_estimate NasCount::wrapping_estimate_from_low_bits
+    NasCount::wrapping_next
+    implementation select_ciphering_algorithm select_integrity_algorithm
+    build_s compute_hash_mme
+    Amf::separation_bit Autn::sqn_xor_ak Constants::new Milenage::constants
+    Sqn::from_seq_ind Sqn::get Sqn::ind Sqn::seq
+    EphemeralPrivateKey::scheme HomeNetworkPrivateKey::scheme
+    HomeNetworkPublicKey::profile_a HomeNetworkPublicKey::profile_b
+    HomeNetworkPublicKey::scheme HomeNetworkPublicKey::to_octets
+    CipherJob::new CipherJob::bits MacJob::new MacJob::bits MacJob::mac
+    CipheringContext::algorithm CipheringContext::job CipheringContext::job_bits
+    IntegrityContext::algorithm IntegrityContext::job IntegrityContext::job_bits
+    AutnJob::new AutnJob::into_response AutnJob::response
+    VectorJob::new VectorJob::into_vector VectorJob::vector
+    AuthenticationVector::autn AuthenticationVector::ck AuthenticationVector::ik
+    AuthenticationVector::rand AuthenticationVector::xres
+    UsimResponse::amf UsimResponse::ck UsimResponse::ik UsimResponse::res
+    UsimResponse::sqn
+    Keys::emsk Keys::k_aut Keys::k_encr Keys::k_re Keys::msk
+    NasToken::transmitted as_octets from_slice
+    cleared narrow scalar unwiped";
+
+/// Returns the public functions of the crate that no case names, and that
+/// [`WITHOUT_A_KEY`] does not list. A method goes by `Type::method`.
+pub fn missing(cases: &[Case]) -> Vec<String> {
+    let mut sources = vec![std::path::PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../src"
+    ))];
+    let mut missing = Vec::new();
+    while let Some(path) = sources.pop() {
+        if path.is_dir() {
+            let entries = std::fs::read_dir(&path).expect("a directory of the crate");
+            sources.extend(entries.map(|entry| entry.expect("an entry").path()));
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).expect("a source of the crate");
+        let mut of = "";
+        for line in source.lines().take_while(|line| *line != "mod tests {") {
+            if let Some(header) = line.strip_prefix("impl") {
+                let named = header.trim_end_matches(" {").rsplit(' ').next();
+                of = named.unwrap_or("").split('<').next().unwrap_or("");
+            } else if line == "}" {
+                of = "";
+            }
+            let declared = line.trim_start().replace("const fn ", "fn ");
+            let Some(rest) = declared.strip_prefix("pub fn ") else {
+                continue;
+            };
+            let name = rest.split(['(', '<']).next().unwrap_or("");
+            let name = if of.is_empty() {
+                name.to_string()
+            } else {
+                format!("{of}::{name}")
+            };
+            let named = |text: &str| {
+                let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_' && c != ':');
+                words.any(|word| word == name || word.ends_with(&format!("::{name}")))
+            };
+            if !named(WITHOUT_A_KEY) && !cases.iter().any(|case| named(&case.name)) {
+                missing.push(name);
+            }
+        }
+    }
+    missing.sort();
+    missing
 }

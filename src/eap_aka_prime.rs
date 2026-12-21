@@ -205,7 +205,7 @@ impl Keys {
 
     /// Returns KAUSF, the first 256 bits of the EMSK.
     pub fn kausf(&self) -> KAusf {
-        KAusf::new(self.emsk.as_octets()[..32].try_into().expect("32 octets"))
+        wipe::words(|| KAusf::new(self.emsk.as_octets()[..32].try_into().expect("32 octets")))
     }
 }
 

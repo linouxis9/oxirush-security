@@ -443,6 +443,11 @@ fn main() -> ExitCode {
     let (mut failures, mut seen_unwiped) = (0, 0);
     // The deepest work for each number of octets that is cleared
     let mut deepest_of = std::collections::BTreeMap::<usize, (usize, String)>::new();
+    let missing = cases::missing(&cases);
+    if !missing.is_empty() {
+        println!("FAILED: no case for {}", missing.join(", "));
+        return ExitCode::FAILURE;
+    }
     println!("{}", processor());
     let implementation = oxirush_security::implementation();
     println!("oxirush-security runs: {implementation:?} ({implementation})");
