@@ -58,12 +58,6 @@ impl<'a> VectorJob<'a> {
         self.vector.as_ref()
     }
 
-    /// Takes the vector out of the job, or `None` before
-    /// [`authentication_vectors`] has run.
-    pub fn into_vector(self) -> Option<AuthenticationVector> {
-        self.vector
-    }
-
     // The caller clears the stack.
     fn alone(&mut self, kernel: Kernel<'_>) {
         let (subscriber, rand) = (self.subscriber, self.rand.as_octets());
@@ -102,12 +96,6 @@ impl<'a> AutnJob<'a> {
         self.response
             .as_ref()
             .map(|response| response.as_ref().map_err(Clone::clone))
-    }
-
-    /// Takes the result out of the job, or `None` before [`check_autn`] has
-    /// run.
-    pub fn into_response(self) -> Option<Result<UsimResponse, SecurityError>> {
-        self.response
     }
 
     // The caller clears the stack.

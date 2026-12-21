@@ -1886,8 +1886,8 @@ const WITHOUT_A_KEY: &str = "
     CipherJob::new CipherJob::bits MacJob::new MacJob::bits MacJob::mac
     CipheringContext::algorithm CipheringContext::job CipheringContext::job_bits
     IntegrityContext::algorithm IntegrityContext::job IntegrityContext::job_bits
-    AutnJob::new AutnJob::into_response AutnJob::response
-    VectorJob::new VectorJob::into_vector VectorJob::vector
+    AutnJob::new AutnJob::response
+    VectorJob::new VectorJob::vector
     AuthenticationVector::autn AuthenticationVector::ck AuthenticationVector::ik
     AuthenticationVector::rand AuthenticationVector::xres
     UsimResponse::amf UsimResponse::ck UsimResponse::ik UsimResponse::res

@@ -545,7 +545,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|n| VectorJob::new(&subscribers[n], &rands[n], &sqns[n], &amf))
         .collect();
     batch::authentication_vectors(&mut jobs);
-    let vectors: Vec<_> = jobs.into_iter().filter_map(VectorJob::into_vector).collect();
+    let vectors: Vec<_> = jobs.iter().filter_map(|job| job.vector()).collect();
     assert_eq!(hex::encode(vectors[999].autn().as_octets()), "a8ea63cde1078000cad3a5b1943c2ec3");
 
     // The UEs: the check of each AUTN

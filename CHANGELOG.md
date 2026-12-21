@@ -21,6 +21,11 @@
 - `NasCount::estimate_from_low_bits()` returns `InvalidParameter`, not `OutOfRange`, for a
   number of bits that is not 1 to 8.
 
+### Removed
+
+- **Breaking:** `VectorJob::into_vector()` and `AutnJob::into_response()`, which left a copy
+  of the keys in the job. Use `vector()` and `response()`, which return a reference.
+
 ### Fixed
 
 - `Milenage::answer_challenge()` left CK, IK and RES on the stack. With 0.5.0, call
