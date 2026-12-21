@@ -56,13 +56,13 @@ pub struct Case {
 
 /// A value on the heap for as long as the program runs: an operation gets
 /// a reference to it, and no copy of it is on a stack.
-fn kept<T>(value: T) -> &'static T {
+pub fn kept<T>(value: T) -> &'static T {
     Box::leak(Box::new(value))
 }
 
 /// A value that is not dropped. To free or to wipe it would write on the
 /// stack that the scan reads.
-fn spare<T>(value: T) -> ManuallyDrop<T> {
+pub fn spare<T>(value: T) -> ManuallyDrop<T> {
     ManuallyDrop::new(value)
 }
 
@@ -74,7 +74,7 @@ fn prepared<T>(make: impl FnOnce() -> T) -> ManuallyDrop<Box<T>> {
     ManuallyDrop::new(Box::new(make()))
 }
 
-fn octets<const N: usize>(hexadecimal: &str) -> [u8; N] {
+pub fn octets<const N: usize>(hexadecimal: &str) -> [u8; N] {
     hex::decode(hexadecimal)
         .expect("hexadecimal digits")
         .try_into()

@@ -21,9 +21,10 @@
 //! Each operation runs on a thread of its own, whose stack is painted with a
 //! pattern before. After it, the registers and the 256 KiB below the stack
 //! pointer are copied, and the secrets are looked for in both. Each heap block
-//! that the operation frees is copied before it is freed, and searched too. The
-//! keys live on the heap in blocks that are not freed, so a secret that is found
-//! is a copy that the crate made.
+//! that the operation frees is copied before it is freed, and searched too.
+//!
+//! The keys live on the heap in blocks that are not freed, so a secret that is
+//! found is a copy that the crate made.
 //!
 //! Each operation runs twice in each form of the code: without the clearing, to
 //! see that the search works and to measure the depth, and with it.
@@ -32,6 +33,7 @@
 compile_error!("the scan reads the registers of x86-64");
 
 mod cases;
+mod moves;
 mod values;
 
 use oxirush_security::Implementation;
@@ -502,6 +504,38 @@ fn in_form<R>(form: usize, work: impl FnOnce() -> R) -> R {
     }
 }
 
+/// Shows what each form of moving a key leaves, and returns the number of
+/// forms that leave what they must not.
+fn moves(only: &[String]) -> usize {
+    let named = |form: &str| only.is_empty() || only.iter().any(|part| form.contains(part));
+    let moves = moves::all().into_iter().filter(|of| named(of.form));
+    let mut failures = 0;
+    println!("what stays when a program moves a key:");
+    for moved in moves {
+        let run = moved.run.clone();
+        let left = observe(move || run());
+        let found = left.findings(&moved.secrets, true);
+        let wrong = match moved.leaves {
+            moves::Leaves::Nothing => !found.is_empty(),
+            moves::Leaves::Copy => !found.iter().any(|found| found.contains("in freed heap")),
+            moves::Leaves::AsBuilt => false,
+        };
+        failures += usize::from(wrong);
+        println!(
+            "{:<62} {}{}",
+            moved.form,
+            if wrong { "FAILED: " } else { "" },
+            if found.is_empty() {
+                "nothing".to_string()
+            } else {
+                let places = found.iter().map(|found| found.split(", ").next());
+                places.flatten().collect::<Vec<_>>().join(", ")
+            }
+        );
+    }
+    failures
+}
+
 fn main() -> ExitCode {
     let only: Vec<String> = std::env::args().skip(1).collect();
     let cases = cases::all();
@@ -647,6 +681,11 @@ fn main() -> ExitCode {
     for (cleared, (depth, name)) in &deepest_of {
         let share = depth * 100 / cleared;
         println!("{cleared:>8} {depth:>6} {share:>3} %   {name}");
+    }
+    let moved = moves(&only);
+    if moved > 0 {
+        println!("FAILED: {moved} form(s) of moving a key, marked above");
+        return ExitCode::FAILURE;
     }
     if failures > 0 {
         println!("FAILED: {failures} operation(s) leave something, or go deeper than is cleared");

@@ -1,8 +1,10 @@
 # What stays in memory after an operation
 
 This program calls each public operation that computes with a key, on x86-64 Linux. It
-then looks for the key, and for values computed from it, on the stack and in the
-registers. It fails if a public function of the crate has no case and is not in its list
+then looks for the key, and for values computed from it, on the stack, in the registers
+and in the heap that the operation frees.
+
+It fails if a public function of the crate has no case and is not in its list
 of functions without a key (`WITHOUT_A_KEY` in `src/cases.rs`).
 
 ## Run
@@ -31,6 +33,12 @@ the deepest work for each number of octets that is cleared:
     8192   2216  27 %   IntegrityContext::new 128-EIA2, vector code
    12288   4496  36 %   deconceal, Profile B, vector code
    18432   7944  43 %   batch::mac of 128-EIA2, 16 x 61 octets, from contexts, vector code
+what stays when a program moves a key:
+let response = check_autn(..)?                                 the second half of CK on the stack, IK on the stack, RES on the stack
+let result = check_autn(..); match &result                     nothing
+keys.push(key), of a vector that grows                         KNASint in freed heap, KNASint in ymm1
+wiped(|| check_autn(..).map(Box::new))                         nothing
+...
 ```
 
 | Column | Meaning |
@@ -43,13 +51,17 @@ the deepest work for each number of octets that is cleared:
 
 ## When it fails
 
-- A key, a round key, a generator state, keystream or an HMAC value is on the stack or in
-  a register.
+- A key, a round key, a generator state, keystream or an HMAC value is on the stack, in a
+  register or in freed heap.
 - A cleared area or a vector register is not zero.
 - The work used more than three quarters of what is cleared.
+- A key that a program reads by reference, or moves inside `wiped`, leaves a copy.
 
 An optimized build must also not leave a returned value on the stack. An unoptimized build
 does, for example for a word of `Snow3G::next_word`.
+
+The other lines of the last part show what your own moves can leave. They depend on the
+compiler, and fail nothing. The crate cannot clear these copies.
 
 ## Depths
 
@@ -93,6 +105,6 @@ time:
 - Other targets, compilers and settings. The depths are measured, not proven.
 - ZMM16 to ZMM31 and the mask registers. The vector code of the crate does not use them.
 - A secret in a form that the program does not know, in a general register.
-- The copies that your own program makes when it moves or clones a key.
+- A block of the heap that is not freed.
 
 CI runs the program in six builds, for each change and each week. It is not published.
