@@ -26,14 +26,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(hex::encode(k_nas_enc.as_octets()), "f47ae570afde775373d1b313d2176f54");
     assert_eq!(hex::encode(k_nas_int.as_octets()), "28ddb5356880149b9fee22f2367522a4");
 
-    // An uplink REGISTRATION COMPLETE on 3GPP access with NAS COUNT 0: cipher
+    // An uplink SECURITY MODE COMPLETE on 3GPP access with NAS COUNT 0: cipher
     // it, then compute the MAC over the sequence number and the ciphertext
     let (count, access, uplink) = (NasCount::ZERO, NasConnection::ThreeGpp, Direction::Uplink);
-    let mut message = [0x7e, 0x00, 0x43];
+    let mut message = [0x7e, 0x00, 0x5e];
     nas_cipher(&k_nas_enc, count, access, uplink, &mut message, nea2);
     let protected = [&[count.sequence_number()][..], &message].concat();
     let mac = nas_mac(&k_nas_int, count, access, uplink, &protected, nia2);
-    assert_eq!((hex::encode(message), mac), ("b57dd5".to_string(), 0x83e4_d009));
+    assert_eq!((hex::encode(message), mac), ("b57dc8".to_string(), 0x6d23_a0b3));
     Ok(())
 }
 ```
@@ -53,12 +53,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 |------|---------|
 | NAS | The protocol between a phone (UE) and the core network |
 | AMF, MME | The function of the core network that talks NAS, in 5G and in 4G. `Amf` in the code is something else: a field of the authentication |
+| UDM, AUSF, SEAF | The functions of a 5G authentication. The UDM makes the challenge, the AUSF checks the answer, and the SEAF, a part of the AMF, gets a key from the AUSF |
 | K, OPc | The secrets of a subscriber, in its USIM and in its home network |
 | AKA | The authentication. The network sends a challenge (RAND, AUTN), and the UE answers with RES or RES\* |
 | SQN | The sequence number in a challenge, which stops replays |
 | CK, IK | The first two keys that the authentication gives |
 | KAMF, KASME | The key of the AMF or the MME. The NAS keys are derived from it |
-| NAS COUNT | The counter of the messages in one direction. A message carries its low 8 bits, the sequence number |
+| Security context | The keys, the algorithms and the NAS COUNTs that a UE and the network share |
+| NAS COUNT | The counter of the messages in one direction. A message carries its low 8 bits, the sequence number. 5G has a pair for 3GPP access (its radio) and one for non-3GPP access, such as Wi-Fi |
+| NH, NCC | The key that a handover starts from, and the counter that says which one it is |
 | MAC | The octets that prove that a message was not changed: 32 bits for a NAS message, 64 in an AUTN or an AUTS |
 | NEA, NIA; EEA, EIA | The ciphering and integrity algorithms, in 5G and in 4G. Number 1 is SNOW 3G, 2 is AES and 3 is ZUC |
 | SUPI, SUCI | The permanent identity of a subscriber, and its concealed form |
@@ -67,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```toml
 [dependencies]
-oxirush-security = { version = "0.5", features = ["suci", "batch"] }
+oxirush-security = { version = "0.6", features = ["suci", "batch"] }
 hex = "0.4" # only for the examples of this page
 ```
 
@@ -81,13 +84,12 @@ hex = "0.4" # only for the examples of this page
 | `idna` | Checks of internationalized realms and usernames in a SUPI | `suci` |
 
 For `no_std`, add `default-features = false`. The minimum supported Rust version is
-1.88. If Cargo picks `aes` 0.9.3 or later, which needs Rust 1.89, run
-`cargo update -p aes --precise 0.9.2`.
+1.88.
 
 ## Check and decipher a NAS message
 
-This is the receiving side of the first example. A wrong key, a wrong NAS COUNT or a
-changed message gives another MAC and no error, so always compare the MAC first.
+This is the receiving side of the first example. A wrong key, NAS COUNT or direction, or a
+changed message, gives another MAC and no error: always compare the MAC first.
 
 ```rust
 use oxirush_security::identity::Algorithm;
@@ -100,11 +102,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (nea2, nia2) = (Algorithm::Aes, Algorithm::Aes);
 
     // From the received message: the MAC, the sequence number, the ciphered part
-    let (received_mac, sequence_number) = (0x83e4_d009_u32, 0);
-    let mut message = [0xb5, 0x7d, 0xd5];
+    let (received_mac, sequence_number) = (0x6d23_a0b3_u32, 0);
+    let mut message = [0xb5, 0x7d, 0xc8];
 
-    // A message carries only the low 8 bits of its NAS COUNT. Get the rest from
-    // the lowest NAS COUNT that you still accept, 0 in a new security context
+    // A message carries only the low 8 bits of its NAS COUNT. `estimate` finds the
+    // rest from the lowest that you still accept: 0 in a new security context
     let lowest = NasCount::ZERO;
     let count = lowest.estimate(sequence_number)?;
     let (access, uplink) = (NasConnection::ThreeGpp, Direction::Uplink);
@@ -114,21 +116,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let right = constant_time_eq(&mac.to_be_bytes(), &received_mac.to_be_bytes());
     assert!(right);
 
-    // Decipher, and never accept this NAS COUNT again
+    // Decipher, and never accept this NAS COUNT again. After the last one, 2^24 - 1,
+    // `next` is an error: the security context is used up
     nas_cipher(&k_nas_enc, count, access, uplink, &mut message, nea2);
-    let lowest = count.next()?;
-    assert_eq!((message, lowest.get()), ([0x7e, 0x00, 0x43], 1));
+    assert_eq!(message, [0x7e, 0x00, 0x5e]);
+    assert_eq!(count.next(), NasCount::new(1));
     Ok(())
 }
 ```
 
-[oxirush-nas](https://github.com/linouxis9/oxirush-nas) does all this for you, with the
-security header of the message.
+The whole message is `7e 02`, the MAC (high octet first), the sequence number and the
+ciphered part. A SECURITY MODE COMPLETE has `7e 04` in front: `7e04 6d23a0b3 00 b57dc8`.
+[oxirush-nas](https://github.com/linouxis9/oxirush-nas) does all this for you.
 
 ## Protect several messages of one UE
 
 A context keeps the key and what AES computes from it. This saves time on a processor
 with the AES instructions. A context serves both directions.
+
+Never use a NAS COUNT twice with the same key and direction: the two messages would reveal
+each other.
 
 ```rust
 use oxirush_security::identity::Algorithm;
@@ -144,7 +151,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Each downlink message takes the next NAS COUNT
     let mut count = NasCount::new(7)?;
     let mut sent = Vec::new();
-    for plain in [&[0x7e, 0x00, 0x54, 0x43, 0x90][..], &[0x7e, 0x00, 0x5d, 0x02]] {
+    for plain in [&[0x7e, 0x00, 0x54, 0x43, 0x90][..], &[0x7e, 0x00, 0x5b, 0x01]] {
         let mut message = [&[count.sequence_number()][..], plain].concat();
         ciphering.cipher(count, access, downlink, &mut message[1..]);
         let mac = integrity.mac(count, access, downlink, &message);
@@ -153,7 +160,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     assert_eq!(
         sent,
-        [(7, 0xafc5_3a82, "076b4a2c14c2".to_string()), (8, 0x5a27_e0ff, "08cc23803c".to_string())],
+        [(7, 0xafc5_3a82, "076b4a2c14c2".to_string()), (8, 0x8f58_64c9, "08cc23863f".to_string())],
     );
     Ok(())
 }
@@ -164,13 +171,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 The functions are in `nas_eps`. They take no `NasConnection`, because 4G has only one.
 
 ```rust
-use oxirush_security::identity::Algorithm;
+use oxirush_security::identity::{Algorithm, Plmn};
 use oxirush_security::nas_eps::{
     derive_kasme, derive_knas_enc, derive_knas_int, nas_cipher, nas_mac,
     service_request_short_mac,
 };
 use oxirush_security::{Autn, Ck, Direction, Ik, NasCount};
-use oxirush_security::identity::Plmn;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // KASME from CK, IK, the serving network and the AUTN, then the NAS keys
@@ -179,13 +185,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (eea2, eia2) = (Algorithm::Aes, Algorithm::Aes);
     let (knas_enc, knas_int) = (derive_knas_enc(&kasme, eea2), derive_knas_int(&kasme, eia2));
 
-    // An uplink EMM STATUS with cause #3 and NAS COUNT 0
+    // An uplink SECURITY MODE COMPLETE with NAS COUNT 0
     let (count, uplink) = (NasCount::ZERO, Direction::Uplink);
-    let mut message = [0x07, 0x60, 0x03];
+    let mut message = [0x07, 0x5e];
     nas_cipher(&knas_enc, count, uplink, &mut message, eea2);
     let protected = [&[count.sequence_number()][..], &message].concat();
     let mac = nas_mac(&knas_int, count, uplink, &protected, eia2);
-    assert_eq!((hex::encode(message), mac), ("b02c47".to_string(), 0x190a_f1e7));
+    assert_eq!((hex::encode(message), mac), ("b012".to_string(), 0x1d77_0428));
 
     // The short MAC of a SERVICE REQUEST with NAS COUNT 1: its first octet,
     // then KSI 0 and sequence number 1 in its second
@@ -199,11 +205,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Run 5G AKA
 
 This runs both sides, from K to KAMF, with the subscriber of TS 35.208 test set 1.
+`answer_challenge` checks the MAC, the separation bit and the SQN, as a UE must.
 
 ```rust
 use oxirush_security::Rand;
 use oxirush_security::identity::{Plmn, Supi};
-use oxirush_security::milenage::{Amf, K, Milenage, Opc, Sqn};
+use oxirush_security::milenage::{Amf, ChallengeAnswer, K, Milenage, Opc, Sqn};
 use oxirush_security::nas_5gs::{
     compute_hxres_star, derive_kamf, derive_kausf, derive_kseaf, serving_network_name,
 };
@@ -238,8 +245,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "cfddde483bd1318a412e98870f556410905be4fb7500abed93ee16af71bbb3fa",
     );
 
-    // SEAF: KAMF, from the SUPI and the ABBA. The SUPI is the one that a SUCI
-    // de-conceals to, or the text of a service based interface
+    // SEAF: KAMF, from the SUPI without `imsi-`, and from the ABBA that the network
+    // sends to the UE
     let supi = Supi::parse("imsi-208930000000001")?;
     let k_amf = derive_kamf(&k_seaf, supi.identity(), &[0x00, 0x00])?;
     assert_eq!(
@@ -247,14 +254,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "9d63b519775a92ca861ca6a50d848fa8ebf160ea7b73735a85b33737e73c55b4",
     );
 
-    // UE: check the MAC of AUTN. Then the USIM judges the SQN, and the ME checks
-    // the separation bit of the AMF. The ME sends RES*, which the AUSF compares
-    // with XRES* in constant time
-    let response = subscriber.check_autn(&rand, vector.autn())?;
-    assert_eq!(response.sqn().get(), 0xff9b_b4d0_b607);
-    assert!(response.amf().separation_bit());
+    // UE: accept the challenge, whose SQN is above the highest one so far, SQNMS.
+    // Send RES*, which the AUSF compares with XRES* in constant time
+    let sqn_ms = Sqn::try_from(sqn.get() - 1)?;
+    let answer = subscriber.answer_challenge(&rand, vector.autn(), &sqn_ms);
+    let ChallengeAnswer::Accepted(response) = &answer else {
+        panic!("{answer:?}");
+    };
     let res_star = response.res_star(sn_name)?;
     assert!(xres_star.accepts(&res_star));
+
+    // UE: the same keys, from its own CK and IK
+    let k_ausf = derive_kausf(response.ck(), response.ik(), sn_name, vector.autn())?;
+    let k_seaf = derive_kseaf(&k_ausf, sn_name)?;
+    assert_eq!(derive_kamf(&k_seaf, supi.identity(), &[0x00, 0x00])?, k_amf);
     Ok(())
 }
 ```
@@ -385,7 +398,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "563d8aba7015f1ad77af632104b023d51c1cd410ef2ff46886aa2e02887e71d1",
     );
 
-    // KAMF' for a target AMF, from the downlink NAS COUNT
+    // KAMF' for a target AMF, from the next downlink NAS COUNT
     let k_amf_prime = derive_kamf_prime_handover(&k_amf, NasCount::new(5)?);
     assert_eq!(
         hex::encode(k_amf_prime.as_octets()),
@@ -400,7 +413,8 @@ between 4G and 5G, use the `derive_mapped_*` functions of `nas_5gs`.
 
 ## Conceal and read a SUCI
 
-This needs the `suci` feature. For Profile B, use `HomeNetworkPrivateKey::profile_b`.
+This needs the `suci` feature. For Profile B, use `HomeNetworkPrivateKey::profile_b`. For
+a key and a profile number from a configuration file, use `from_slice`.
 
 ```rust
 use oxirush_security::identity::{Plmn, RoutingIndicator, Suci, Supi};
@@ -421,7 +435,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Home network: read the SUCI, and pick the private key by the scheme and the
     // key identifier
-    let (received, _) = Suci::from_nas_octets_tolerant(&octets)?;
+    let received = Suci::from_nas_octets(&octets)?;
     assert_eq!(received.home_network_public_key_identifier(), 27);
     let supi = deconceal(&received, Some(&private))?;
     assert_eq!(supi.to_string(), "imsi-274012001002086");
@@ -437,6 +451,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
+
+To read the text of a SUCI, such as `suci-0-274-012-0-0-0-001002086`, use
+`Suci::Imsi(text.parse()?)`.
 
 ## Select the algorithms
 
@@ -459,8 +476,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let order = [Algorithm::Snow3g, Algorithm::Aes];
     assert_eq!(select_integrity_algorithm(0x60, &order), Some(Algorithm::Snow3g));
 
-    // An identity from a message, which ciphering and integrity share. 4 to 7
-    // are reserved
+    // The number of an algorithm in a message. An unknown number is an error
     assert_eq!(Algorithm::try_from(2)?, Algorithm::Aes);
     assert!(Algorithm::try_from(5).is_err());
     Ok(())
@@ -481,7 +497,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Three UEs: the NAS keys, the downlink NAS COUNT and the algorithms of each
     let k_nas_enc = [[0x11; 16], [0x22; 16], [0x33; 16]].each_ref().map(KNasEnc::new);
     let k_nas_int = [[0x44; 16], [0x55; 16], [0x66; 16]].each_ref().map(KNasInt::new);
-    let counts = [NasCount::new(7)?, NasCount::new(0)?, NasCount::new(41)?];
+    let counts = [NasCount::new(7)?, NasCount::new(1)?, NasCount::new(41)?];
     let nea = [Algorithm::Aes, Algorithm::Snow3g, Algorithm::Aes];
     let nia = [Algorithm::Aes, Algorithm::Snow3g, Algorithm::Aes];
     let (access, downlink) = (NasConnection::ThreeGpp, Direction::Downlink);
@@ -489,7 +505,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The sequence number and the message of each
     let mut messages = [
         vec![7, 0x7e, 0x00, 0x54, 0x43, 0x90],
-        vec![0, 0x7e, 0x00, 0x5d, 0x02],
+        vec![1, 0x7e, 0x00, 0x5b, 0x01],
         vec![41, 0x7e, 0x00, 0x68, 0x01, 0x00, 0x2e],
     ];
 
@@ -510,93 +526,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     batch::mac(&mut jobs);
     let macs: Vec<_> = jobs.iter().map(|job| job.mac()).collect();
-    assert_eq!(macs, [Some(0xafc5_3a82), Some(0x6a11_a04f), Some(0xc48d_481a)]);
+    assert_eq!(macs, [Some(0xafc5_3a82), Some(0x28b3_5e42), Some(0xc48d_481a)]);
     assert_eq!(hex::encode(&messages[0]), "076b4a2c14c2");
-    assert_eq!(hex::encode(&messages[1]), "00e17ff3e0");
+    assert_eq!(hex::encode(&messages[1]), "019d1f6509");
     assert_eq!(hex::encode(&messages[2]), "295c7b75e6ac69");
     Ok(())
 }
 ```
 
-## Authenticate many subscribers in one call
-
-This needs the `batch` feature too.
-
-```rust
-use oxirush_security::Rand;
-use oxirush_security::batch::{self, AutnJob, VectorJob};
-use oxirush_security::milenage::{Amf, K, Milenage, Opc, Sqn};
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // A thousand subscribers, each with its K, its RAND and its next SQN
-    let subscribers: Vec<Milenage> = (0..1000u16)
-        .map(|n| {
-            let mut k = [0x46; 16];
-            k[..2].copy_from_slice(&n.to_be_bytes());
-            Milenage::new(&K::new(&k), &Opc::new(&[0xcd; 16]))
-        })
-        .collect();
-    let rands: Vec<Rand> = (0..1000u16).map(|n| Rand::new(&[n as u8; 16])).collect();
-    let sqns = (0..1000u64).map(|n| Sqn::try_from(32 + n)).collect::<Result<Vec<_>, _>>()?;
-    let amf = Amf::new(&[0x80, 0x00]);
-
-    // Home network: the vectors, each in its job
-    let mut jobs: Vec<_> = (0..1000)
-        .map(|n| VectorJob::new(&subscribers[n], &rands[n], &sqns[n], &amf))
-        .collect();
-    batch::authentication_vectors(&mut jobs);
-    let vectors: Vec<_> = jobs.iter().filter_map(|job| job.vector()).collect();
-    assert_eq!(hex::encode(vectors[999].autn().as_octets()), "a8ea63cde1078000cad3a5b1943c2ec3");
-
-    // The UEs: the check of each AUTN
-    let mut jobs: Vec<_> = (0..1000)
-        .map(|n| AutnJob::new(&subscribers[n], &rands[n], vectors[n].autn()))
-        .collect();
-    batch::check_autn(&mut jobs);
-    let accepted = jobs.iter().filter(|job| matches!(job.response(), Some(Ok(_)))).count();
-    assert_eq!(accepted, 1000);
-    Ok(())
-}
-```
-
-## Run an algorithm on 3GPP test data
-
-A context also takes any 32-bit COUNT, any 5-bit BEARER and a length in bits.
-
-```rust
-use oxirush_security::identity::Algorithm;
-use oxirush_security::nas_eps::{KNasEnc, KNasInt};
-use oxirush_security::{Bearer, CipheringContext, Direction, IntegrityContext};
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // 128-EEA2 test set 1 of TS 33.401 Annex C.1.1: 253 bits. A key type
-    // takes the octets of a test set with `from_slice`
-    let k = KNasEnc::from_slice(&hex::decode("d3c5d592327fb11c4035c6680af8c6d1")?)?;
-    let mut data = hex::decode("981ba6824c1bfb1ab485472029b71d808ce33e2cc3c0b5fc1f3de8a6dc66b1f0")?;
-    let (count, bearer, downlink) = (0x398a_59b4_u32, Bearer::new(0x15)?, Direction::Downlink);
-    let context = CipheringContext::new(&k, Algorithm::Aes);
-    context.cipher_bits(count, bearer, downlink, &mut data, 253)?;
-    let ciphered = "e9fed8a63d155304d71df20bf3e82214b20ed7dad2f233dc3c22d7bdeeed8e78";
-    assert_eq!(hex::encode(&data), ciphered);
-
-    // 128-EIA2 test set 1 of Annex C.2.1: 58 bits
-    let k = KNasInt::from_slice(&hex::decode("2bd6459f82c5b300952c49104881ff48")?)?;
-    let message = hex::decode("3332346263393840")?;
-    let (count, bearer, uplink) = (0x38a6_f056_u32, Bearer::new(0x18)?, Direction::Uplink);
-    let context = IntegrityContext::new(&k, Algorithm::Aes);
-    let mac = context.mac_bits(count, bearer, uplink, &message, 58)?;
-    assert_eq!(mac, 0x118c_6eb8);
-    Ok(())
-}
-```
+`batch::authentication_vectors` and `batch::check_autn` do the same for MILENAGE.
 
 ## Secrets
 
 Keys are wiped when they are dropped, and `{:?}` hides them. On x86-64 and AArch64, each
 operation that computes with a key also clears the stack and the registers that it used.
 
-A key that you move or clone can leave a copy on the stack. Create a key where it stays,
-and pass references.
+A key that you move or clone can leave a copy on the stack or in freed heap. `?`, `unwrap`
+and a `Vec` that grows also move it. Create a key where it stays, and pass references.
 
 The [documentation](https://docs.rs/oxirush-security) says what can remain in memory and
 how to turn the clearing off.
@@ -638,7 +584,7 @@ results as the `milenage` crate, Open5GS and free5GC for a million random subscr
 
 TS 33.501 and TS 33.401 have no test data for key derivation. The 5G AKA keys and the keys
 of a move between 4G and 5G are checked against a second implementation. The other
-derivations are only checked against their description.
+derivations are only checked against the text of the specification.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the other test programs. To report a vulnerability,
 see [SECURITY.md](SECURITY.md).
