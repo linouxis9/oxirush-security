@@ -21,10 +21,12 @@
 
 ### Fixed
 
-- `Milenage::answer_challenge()` left CK, IK and RES on the stack. `Milenage::new()`,
-  `Milenage::with_constants()` and `Keys::kausf()` now clear what they used too.
+- `Milenage::answer_challenge()` left CK, IK and RES on the stack. With 0.5.0, call
+  `check_autn()` and `auts()` instead.
 - `{:?}` of a key that `kdf`, `extract_128` or `derive_algorithm_key` returned printed the key
-  with zeroize 1.9.0. The crate now needs 1.9.1.
+  with zeroize 1.9.0. The crate now needs 1.9.1. With 0.5.0, run `cargo update -p zeroize`.
+- `Milenage::new()`, `Milenage::with_constants()` and `Keys::kausf()` now clear what they
+  used.
 - In a build with `--cfg aes_backend="soft"`, MILENAGE could leave up to 184 octets of its
   stack uncleared.
 
