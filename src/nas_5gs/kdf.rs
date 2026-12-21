@@ -536,52 +536,31 @@ pub fn derive_mapped_kamf_handover(kasme: &KAsme, nh: &crate::nas_eps::Nh) -> KA
     wipe::derivation(|| KAmf::new(&derive(kasme.as_octets(), 0x76, &[nh.as_octets()])))
 }
 
-/// The procedure for which [`derive_kamf_prime`] derives a new KAMF.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum KamfMobilityDirection {
-    /// Idle mobility. Uses the uplink NAS COUNT.
-    IdleMobility,
-    /// A handover. Uses the downlink NAS COUNT.
-    Handover,
-}
-
-/// Derives KAMF', the new KAMF of a move between AMFs (TS 33.501 Annex A.13).
-///
-/// `nas_count` is that of the 3GPP access:
-///
-/// | `direction` | `nas_count` |
-/// |-------------|-------------|
-/// | [`IdleMobility`](KamfMobilityDirection::IdleMobility) | The uplink NAS COUNT of the REGISTRATION REQUEST |
-/// | [`Handover`](KamfMobilityDirection::Handover) | The downlink NAS COUNT that the source AMF would use next. The AMF must then increment it (§6.9.2.3.3) |
-///
-/// The NAS COUNTs of the new context start at 0.
-pub fn derive_kamf_prime(
-    kamf: &KAmf,
-    direction: KamfMobilityDirection,
-    nas_count: NasCount,
-) -> KAmf {
+// 0x00 for idle mobility, 0x01 for a handover.
+fn kamf_prime(kamf: &KAmf, direction: u8, nas_count: NasCount) -> KAmf {
     wipe::derivation(|| {
-        let direction = match direction {
-            KamfMobilityDirection::IdleMobility => [0x00],
-            KamfMobilityDirection::Handover => [0x01],
-        };
         let count = nas_count.get().to_be_bytes();
-        KAmf::new(&derive(kamf.as_octets(), 0x72, &[&direction, &count]))
+        KAmf::new(&derive(kamf.as_octets(), 0x72, &[&[direction], &count]))
     })
 }
 
-/// Derives KAMF' for idle mobility, from the uplink NAS COUNT.
+/// Derives KAMF', the new KAMF of a move to another AMF in idle mode (TS 33.501
+/// Annex A.13).
 ///
-/// Same as [`derive_kamf_prime`] with [`KamfMobilityDirection::IdleMobility`].
+/// `ul_nas_count` is the uplink NAS COUNT of the REGISTRATION REQUEST, on the
+/// 3GPP access. The NAS COUNTs of the new context start at 0.
 pub fn derive_kamf_prime_idle(kamf: &KAmf, ul_nas_count: NasCount) -> KAmf {
-    derive_kamf_prime(kamf, KamfMobilityDirection::IdleMobility, ul_nas_count)
+    kamf_prime(kamf, 0x00, ul_nas_count)
 }
 
-/// Derives KAMF' for a handover, from the downlink NAS COUNT.
+/// Derives KAMF', the new KAMF of an N2 handover to another AMF (TS 33.501 Annex
+/// A.13).
 ///
-/// Same as [`derive_kamf_prime`] with [`KamfMobilityDirection::Handover`].
+/// `dl_nas_count` is the downlink NAS COUNT that the source AMF would use next,
+/// on the 3GPP access. The source AMF must then increment it (§6.9.2.3.3). The
+/// NAS COUNTs of the new context start at 0.
 pub fn derive_kamf_prime_handover(kamf: &KAmf, dl_nas_count: NasCount) -> KAmf {
-    derive_kamf_prime(kamf, KamfMobilityDirection::Handover, dl_nas_count)
+    kamf_prime(kamf, 0x01, dl_nas_count)
 }
 
 /// Derives KSN, the key of a secondary node (TS 33.501 Annex A.16).

@@ -1012,15 +1012,6 @@ fn derivations(cases: &mut Cases) {
         nas_5gs::derive_mapped_kamf_handover(black_box(kasme), eps_nh)
     );
     of!(
-        "nas_5gs::derive_kamf_prime",
-        kamf,
-        nas_5gs::derive_kamf_prime(
-            black_box(kamf),
-            nas_5gs::KamfMobilityDirection::IdleMobility,
-            count
-        )
-    );
-    of!(
         "nas_5gs::derive_kamf_prime_idle",
         kamf,
         nas_5gs::derive_kamf_prime_idle(black_box(kamf), count)
