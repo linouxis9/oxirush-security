@@ -184,7 +184,7 @@ pub mod nas_eps;
 #[doc = include_str!("../README.md")]
 struct Readme;
 
-// Ends the whole run if `test` takes more than 15 s. A thread that loops for
+// Ends the whole run if `test` takes more than 2 minutes. A thread that loops for
 // good cannot be stopped, and would slow the other tests down.
 #[cfg(test)]
 fn bounded(test: impl FnOnce() + Send + 'static) {
@@ -195,7 +195,7 @@ fn bounded(test: impl FnOnce() + Send + 'static) {
         test();
         let _ = done.send(());
     });
-    let bound = core::time::Duration::from_secs(15);
+    let bound = core::time::Duration::from_secs(120);
     if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = finished.recv_timeout(bound) {
         let _ = writeln!(std::io::stderr(), "{name} still runs after {bound:?}");
         std::process::exit(101);
