@@ -104,8 +104,19 @@ pub fn nas_cipher(
     nea_cipher(key, count.get(), Bearer::ZERO, direction, data, algorithm);
 }
 
-/// Computes UL_NAS_MAC and XDL_NAS_MAC, in this order, of an RRC connection
-/// re-establishment with Control Plane CIoT EPS optimisation (TS 33.401 §7.4.4).
+/// The two MACs of [`re_establishment_nas_mac`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReEstablishmentNasMac {
+    /// UL_NAS_MAC, which the UE sends to show that it asks for the
+    /// re-establishment.
+    pub ul_nas_mac: u16,
+    /// DL_NAS_MAC, with which the MME answers. The UE compares it with the one
+    /// that it computed, its XDL_NAS_MAC.
+    pub dl_nas_mac: u16,
+}
+
+/// Computes the two MACs of an RRC connection re-establishment with Control
+/// Plane CIoT EPS optimisation (TS 33.401 §7.4.4).
 ///
 /// - `target_cell_id` is the 28-bit E-UTRAN Cell Identifier.
 /// - The NAS COUNT is that of the next uplink message. The UE must then
@@ -124,7 +135,7 @@ pub fn re_establishment_nas_mac(
     ul_count: NasCount,
     target_cell_id: u32,
     algorithm: Algorithm,
-) -> Result<(u16, u16), SecurityError> {
+) -> Result<ReEstablishmentNasMac, SecurityError> {
     if target_cell_id > 0x0fff_ffff {
         return Err(SecurityError::OutOfRange {
             field: "E-UTRAN Cell Identifier",
@@ -142,7 +153,10 @@ pub fn re_establishment_nas_mac(
         28,
         algorithm,
     )?;
-    Ok(((mac >> 16) as u16, mac as u16))
+    Ok(ReEstablishmentNasMac {
+        ul_nas_mac: (mac >> 16) as u16,
+        dl_nas_mac: mac as u16,
+    })
 }
 
 /// Computes the short MAC of a SERVICE REQUEST (TS 24.301 §9.9.3.28).
@@ -193,7 +207,10 @@ mod tests {
                 0x0123_4567,
                 Algorithm::Aes
             ),
-            Ok((0xe14e, 0xc9e7))
+            Ok(ReEstablishmentNasMac {
+                ul_nas_mac: 0xe14e,
+                dl_nas_mac: 0xc9e7
+            })
         );
         assert!(
             re_establishment_nas_mac(&key, NasCount::ZERO, 0x0fff_ffff, Algorithm::Aes).is_ok()

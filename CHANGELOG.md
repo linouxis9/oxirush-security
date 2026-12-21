@@ -22,6 +22,8 @@
 - **Breaking:** `SuciError::Identity` holds the error of the identity, which says why it cannot
   be concealed.
 
+- **Breaking:** `re_establishment_nas_mac()` returns a `ReEstablishmentNasMac` with the fields
+  `ul_nas_mac` and `dl_nas_mac`, not two `u16`.
 - **Breaking:** `eap_aka_prime::Keys::derive()` returns a `Result`.
 - `derive_kamf()` and `eap_aka_prime::Keys::derive()` refuse an IMSI with `imsi-` in front,
   which gave other keys. Pass `supi.identity()`.
