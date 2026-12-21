@@ -102,8 +102,8 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: emulated-aarch64/host
 
-  # What an operation leaves on the stack and in the registers of x86-64:
-  # `leftovers/` runs each public operation that handles a key, looks for
+  # What an operation leaves on the stack, in the registers and in the freed
+  # heap of x86-64: `leftovers/` runs each public operation that handles a key, looks for
   # its keys and its keystream where it was, and measures how deep it went
   # against what the crate clears. A release build, then builds that lay
   # the code out otherwise.
