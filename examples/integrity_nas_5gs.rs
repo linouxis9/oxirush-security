@@ -33,8 +33,8 @@ fn main() {
     let connection = NasConnection::ThreeGpp;
     let direction = Direction::Uplink;
 
-    // An example message.
-    let message = b"Hello 5G NAS integrity!";
+    // The sequence number, then a REGISTRATION COMPLETE.
+    let message = [0x56, 0x7e, 0x00, 0x43];
 
     println!("=== NAS Integrity MAC computation ===\n");
     // A key hides its octets. Ask for them to print them.
@@ -42,9 +42,9 @@ fn main() {
     println!("COUNT:     0x{:08x}", count.get());
     println!("Bearer:    {} (3GPP access)", u8::from(connection));
     println!("Direction: {} (uplink)", u8::from(direction));
-    println!("Message:   {:?}\n", String::from_utf8_lossy(message));
+    println!("Message:   {}\n", hex::encode(message));
 
-    let mac = |algorithm| nas_mac(&key, count, connection, direction, message, algorithm);
+    let mac = |algorithm| nas_mac(&key, count, connection, direction, &message, algorithm);
 
     let algorithms = [
         Algorithm::Snow3g, // SNOW 3G
@@ -62,7 +62,7 @@ fn main() {
         // A context keeps the key for the next messages.
         let context = IntegrityContext::new(&key, algorithm);
         assert_eq!(
-            context.mac(count, connection, direction, message),
+            context.mac(count, connection, direction, &message),
             mac(algorithm)
         );
     }

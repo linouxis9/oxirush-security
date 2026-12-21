@@ -40,8 +40,8 @@ use subtle::ConstantTimeEq;
 /// use oxirush_security::constant_time_eq;
 ///
 /// // A MAC that was received, against the one computed
-/// assert!(constant_time_eq(&0x83e4_d009_u32.to_be_bytes(), &[0x83, 0xe4, 0xd0, 0x09]));
-/// assert!(!constant_time_eq(&[0x83, 0xe4], &[0x83, 0xe5]));
+/// assert!(constant_time_eq(&0x6d23_a0b3_u32.to_be_bytes(), &[0x6d, 0x23, 0xa0, 0xb3]));
+/// assert!(!constant_time_eq(&[0x6d, 0x23], &[0x6d, 0x24]));
 /// ```
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     crate::common::wipe::words(|| a.ct_eq(b).into())

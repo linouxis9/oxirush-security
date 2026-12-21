@@ -194,10 +194,10 @@ impl<'a> CipherJob<'a> {
 ///
 /// // The downlink messages of two UEs, each with its key and its NAS COUNT
 /// let keys = [KNasEnc::new(&[0x11; 16]), KNasEnc::new(&[0x22; 16])];
-/// let counts = [NasCount::new(7).unwrap(), NasCount::ZERO];
+/// let counts = [NasCount::new(7).unwrap(), NasCount::new(1).unwrap()];
 /// let (access, downlink) = (NasConnection::ThreeGpp, Direction::Downlink);
 /// let nea1 = Algorithm::Snow3g;
-/// let mut messages = [vec![0x7e, 0x00, 0x54, 0x43, 0x90], vec![0x7e, 0x00, 0x5d, 0x02]];
+/// let mut messages = [vec![0x7e, 0x00, 0x54, 0x43, 0x90], vec![0x7e, 0x00, 0x5b, 0x01]];
 /// let mut jobs: Vec<_> = (messages.iter_mut().zip(&keys).zip(counts))
 ///     .map(|((message, key), count)| {
 ///         CipherJob::new(key, count.get(), access.into(), downlink, message, nea1)
@@ -206,7 +206,7 @@ impl<'a> CipherJob<'a> {
 /// batch::cipher(&mut jobs);
 ///
 /// // Each is what the function of one message gives
-/// let mut alone = vec![0x7e, 0x00, 0x5d, 0x02];
+/// let mut alone = vec![0x7e, 0x00, 0x5b, 0x01];
 /// nas_cipher(&keys[1], counts[1], access, downlink, &mut alone, nea1);
 /// assert_eq!(messages[1], alone);
 /// ```
@@ -348,7 +348,7 @@ impl<'a> MacJob<'a> {
 /// let counts = [NasCount::new(7).unwrap(), NasCount::ZERO];
 /// let algorithms = [Algorithm::Aes, Algorithm::Snow3g];
 /// let (access, uplink) = (NasConnection::ThreeGpp, Direction::Uplink);
-/// let messages = [[0x07, 0x7e, 0x00, 0x43], [0x00, 0x7e, 0x00, 0x43]];
+/// let messages = [[0x07, 0x7e, 0x00, 0x43], [0x00, 0x7e, 0x00, 0x5e]];
 /// let mut jobs: Vec<_> = (0..2)
 ///     .map(|ue| {
 ///         let (count, message) = (counts[ue].get(), &messages[ue]);

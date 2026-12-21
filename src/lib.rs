@@ -40,14 +40,14 @@
 //!     assert_eq!(hex::encode(k_nas_enc.as_octets()), "f47ae570afde775373d1b313d2176f54");
 //!     assert_eq!(hex::encode(k_nas_int.as_octets()), "28ddb5356880149b9fee22f2367522a4");
 //!
-//!     // An uplink REGISTRATION COMPLETE on 3GPP access with NAS COUNT 0: cipher
+//!     // An uplink SECURITY MODE COMPLETE on 3GPP access with NAS COUNT 0: cipher
 //!     // it, then compute the MAC over the sequence number and the ciphertext
 //!     let (count, access, uplink) = (NasCount::ZERO, NasConnection::ThreeGpp, Direction::Uplink);
-//!     let mut message = [0x7e, 0x00, 0x43];
+//!     let mut message = [0x7e, 0x00, 0x5e];
 //!     nas_cipher(&k_nas_enc, count, access, uplink, &mut message, nea2);
 //!     let protected = [&[count.sequence_number()][..], &message].concat();
 //!     let mac = nas_mac(&k_nas_int, count, access, uplink, &protected, nia2);
-//!     assert_eq!((hex::encode(message), mac), ("b57dd5".to_string(), 0x83e4_d009));
+//!     assert_eq!((hex::encode(message), mac), ("b57dc8".to_string(), 0x6d23_a0b3));
 //!     Ok(())
 //! }
 //! ```

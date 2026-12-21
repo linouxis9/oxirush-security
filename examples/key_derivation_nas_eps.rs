@@ -17,8 +17,7 @@
 
 //! Derives the keys of 4G: CK and IK, KASME, then the NAS keys, KeNB and NH.
 
-use oxirush_security::identity::Algorithm;
-use oxirush_security::identity::Plmn;
+use oxirush_security::identity::{Algorithm, Plmn};
 use oxirush_security::nas_eps::{
     derive_kasme, derive_kenb, derive_knas_enc, derive_knas_int, derive_nh,
 };
