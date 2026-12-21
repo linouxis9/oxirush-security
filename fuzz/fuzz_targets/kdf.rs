@@ -116,8 +116,10 @@ fuzz_target!(|bytes: &[u8]| {
     let supi = String::from_utf8_lossy(views.get(1).copied().unwrap_or_default());
     let abba = views.get(2).copied().unwrap_or(&[0, 0]);
     let kamf = derive_kamf(&kseaf, &supi, abba);
+    let digits = supi.strip_prefix("imsi-");
+    let prefixed = digits.is_some_and(|digits| digits.bytes().all(|digit| digit.is_ascii_digit()));
     match s(0x6d, &[supi.as_bytes(), abba]) {
-        Some(s) if (2..=255).contains(&abba.len()) => {
+        Some(s) if (2..=255).contains(&abba.len()) && !prefixed => {
             assert_eq!(
                 kamf.as_ref().map(|kamf| *kamf.as_octets()),
                 Ok(hmac_sha256(kseaf.as_octets(), &s)),
@@ -126,7 +128,7 @@ fuzz_target!(|bytes: &[u8]| {
         }
         _ => assert!(
             kamf.is_err(),
-            "KAMF of an ABBA or a SUPI that its clause does not have"
+            "KAMF of an ABBA or a SUPI that its clause does not have, or of `imsi-` and digits"
         ),
     }
 });
