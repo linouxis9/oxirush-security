@@ -343,7 +343,8 @@ pub fn derive_lwip_psk(kenb: &KEnb, lwip_counter: u16) -> LwipPsk {
 ///
 /// - `mk` is the master key.
 /// - `f_n` is the value of f(n), which the operator defines.
-/// - `imsi` is the encoded IMSI.
+/// - `imsi` is the encoded IMSI. The specification does not say how to encode
+///   it.
 ///
 /// # Errors
 ///

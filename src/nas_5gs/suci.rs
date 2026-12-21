@@ -2,9 +2,9 @@
 //!
 //! - A UE calls [`conceal_imsi`] or [`conceal_nai`] with the public key of its
 //!   home network.
-//! - The home network (the SIDF) reads the SUCI with
-//!   [`Suci::from_nas_octets_tolerant`], then calls [`deconceal`] with its
-//!   private key.
+//! - The home network (the SIDF) reads the SUCI with [`Suci::from_nas_octets`],
+//!   then calls [`deconceal`] with its private key.
+//!   [`Suci::from_nas_octets_tolerant`] also accepts a spare bit that is set.
 //!
 //! Profile A (X25519), Profile B (secp256r1) and the null scheme are supported.
 //! The null scheme conceals nothing.
@@ -72,6 +72,8 @@ impl<'a> Protection<'a> {
 
 /// Why a SUCI was not read, concealed or de-concealed.
 ///
+/// `?` turns an error of [`Suci::from_nas_octets`] into the right variant.
+///
 /// # What to tell the peer
 ///
 /// Log the variant, but do not send it to the UE.
@@ -117,7 +119,7 @@ pub enum SuciError {
     NullSchemeRequired,
     /// A field of the NAI is wrong.
     Nai(identity::Error),
-    /// The IMSI is not known, because the length of the MNC is not.
+    /// The SUCI does not say how long the MNC is, so the IMSI is unknown.
     ///
     /// The NAI format writes every MNC with three digits. Read the SUCI from
     /// the mobile identity instead.
@@ -288,7 +290,7 @@ fn public_key_len(scheme: ProtectionScheme) -> Option<usize> {
 /// let identity = suci.to_nas_octets()?;
 ///
 /// // The SIDF reads the mobile identity and chooses its key
-/// let (received, _) = Suci::from_nas_octets_tolerant(&identity)?;
+/// let received = Suci::from_nas_octets(&identity)?;
 /// assert_eq!(received.protection_scheme(), ProtectionScheme::PROFILE_A);
 /// assert_eq!(received.home_network_public_key_identifier(), 1);
 ///
@@ -299,7 +301,7 @@ fn public_key_len(scheme: ProtectionScheme) -> Option<usize> {
 /// assert_eq!(deconceal(&received, None), Err(SuciError::MissingKey));
 /// let mut changed = identity.clone();
 /// *changed.last_mut().unwrap() ^= 1;
-/// let (changed, _) = Suci::from_nas_octets_tolerant(&changed)?;
+/// let changed = Suci::from_nas_octets(&changed)?;
 /// assert_eq!(deconceal(&changed, Some(&private_key)), Err(SuciError::MacMismatch));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

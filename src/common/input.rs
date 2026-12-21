@@ -108,7 +108,7 @@ impl From<Bearer> for u8 {
 /// message carries the sequence number only.
 ///
 /// The crate keeps no NAS COUNT. Keep one for each direction of a security
-/// context:
+/// context, and in 5GS for each access:
 ///
 /// - A sender uses its COUNT for a message, then keeps [`next`](Self::next).
 /// - A receiver calls [`estimate`](Self::estimate) on the lowest COUNT that it
@@ -220,7 +220,10 @@ impl NasCount {
     /// estimate is the first COUNT from there on with this sequence number.
     ///
     /// A replayed message gets another COUNT than its own, so its MAC is wrong.
-    /// Change the lowest COUNT only after the MAC was right.
+    /// Null integrity does not detect a replay. Change the lowest COUNT only
+    /// after the MAC was right.
+    ///
+    /// After 256 lost messages in a row, the estimate is wrong.
     ///
     /// # Errors
     ///
@@ -239,7 +242,7 @@ impl NasCount {
     /// |--------|---------|
     /// | 5 | An EPS SERVICE REQUEST, or an RRC connection re-establishment with Control Plane CIoT |
     /// | 4 | A handover from E-UTRAN to UTRAN or GERAN, or SRVCC from 5GS |
-    /// | 8 | A handover from 5GS to EPS |
+    /// | 8 | An N2 handover, or a handover from 5GS to EPS |
     ///
     /// The other bits of `low_bits` are ignored.
     ///

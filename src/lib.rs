@@ -91,15 +91,17 @@
 //!
 //! Some copies can remain:
 //!
-//! - A key or a context that you move leaves its octets at the old address.
-//!   Create it where it stays and pass references, or use [`wiped`].
+//! - A key, a context or a response that you move leaves its octets at the old
+//!   address, on the stack or in the heap. `?`, `unwrap` and a `Vec` that grows
+//!   also move. Create it where it stays and pass references, or use [`wiped`].
 //! - `new`, `from_slice` and `clone` of a key copy its octets and clear nothing,
-//!   and so does `clone` of a context. Call them inside [`wiped`] if the stack
-//!   matters.
+//!   and so does `clone` of a context or a `Milenage`. Call them inside
+//!   [`wiped`] if the stack matters.
 //! - The crate clears a fixed depth of the stack, at least twice what was
 //!   measured. Another processor, compiler or dependency can use more.
 //! - An unoptimized build uses more stack than the crate clears, unless debug
-//!   assertions are on. It also leaves the word that `next_word` returns.
+//!   assertions are on. It also leaves a result of up to 8 octets, such as that
+//!   of `next_word` or `f2`.
 //! - The system can write memory to swap or to a core dump.
 //!
 //! # Timing
@@ -155,8 +157,8 @@
 //! - It has MILENAGE, not TUAK (TS 35.231).
 //! - 3GPP publishes no test data for most key derivations. The 5G AKA keys and
 //!   the keys of a move between 5G and 4G are checked against a second
-//!   implementation. The other derivations are only checked against their
-//!   description.
+//!   implementation. The other derivations are only checked against the text of
+//!   the specification.
 //!
 //! # The OxiRush family
 //!
@@ -275,7 +277,12 @@ pub fn wiped<R>(work: impl FnOnce() -> R) -> R {
     common::wipe::caller(work)
 }
 
-/// The identities of 3GPP networks, from `oxirush-utils`.
+/// The identities of 3GPP networks.
+///
+/// This is the module `identity` of oxirush-utils. In its examples, read
+/// `oxirush_security` for `oxirush_utils`.
+///
+/// ---
 pub use oxirush_utils::identity;
 
 // For the fuzz targets, the emulated AArch64 program and the scan of leftovers.

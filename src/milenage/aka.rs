@@ -300,6 +300,8 @@ impl Milenage {
 
     /// Checks a challenge and returns the answer of a UE.
     ///
+    /// It checks the MAC, then the separation bit, then the SQN.
+    ///
     /// `sqn_ms` is the highest SQN that the USIM has accepted. A SQN is fresh
     /// if it is above `sqn_ms`, however far. After
     /// [`Accepted`](ChallengeAnswer::Accepted), keep the new SQN.
@@ -321,7 +323,7 @@ impl Milenage {
     /// // A USIM at SQN 0x40 accepts the vector of SQN 0x41
     /// let sqn_ms = Sqn::try_from(0x40).unwrap();
     /// let answer = subscriber.answer_challenge(&rand, vector.autn(), &sqn_ms);
-    /// assert!(matches!(answer, ChallengeAnswer::Accepted(response) if response.sqn() == &sqn));
+    /// assert!(matches!(&answer, ChallengeAnswer::Accepted(response) if response.sqn() == &sqn));
     ///
     /// // A USIM that took SQN 0x41 asks for a re-synchronisation
     /// match subscriber.answer_challenge(&rand, vector.autn(), &sqn) {

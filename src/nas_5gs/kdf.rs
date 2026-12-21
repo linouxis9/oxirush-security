@@ -351,7 +351,8 @@ pub fn derive_kgnb(kamf: &KAmf, ul_nas_count: impl Into<AccessKeyCount>) -> KGnb
 /// KWAGF, KTNGF and KTWIF are derived in the same way.
 ///
 /// `ul_nas_count` is the uplink [`NasCount`] of the last SECURITY MODE COMPLETE
-/// on the non-3GPP access. For KTWIF, and for the KWAGF of an AUN3 device, it is
+/// on the non-3GPP access. Without one, it is the COUNT of the REGISTRATION
+/// REQUEST on that access. For KTWIF, and for the KWAGF of an AUN3 device, it is
 /// [`NasCount::ZERO`].
 pub fn derive_kn3iwf(kamf: &KAmf, ul_nas_count: NasCount) -> KN3iwf {
     wipe::derivation(|| {
@@ -414,7 +415,8 @@ fn out_of_range(field: &'static str, maximum: u32, got: u32) -> SecurityError {
 /// Derives KNG-RAN\*, which becomes the KgNB of a target gNB (TS 33.501 Annex
 /// A.11).
 ///
-/// - `base_key` is NH if the NCC increases, and the current KgNB otherwise.
+/// - `base_key` is NH if the NCC increases, and the current KgNB or Kng-eNB
+///   otherwise.
 /// - `pci` is the physical cell identity of the target, 0 to 1007.
 /// - `arfcn_dl` is the NR-ARFCN of the SSB of the target, 0 to 3279165.
 ///

@@ -159,7 +159,9 @@ pub fn re_establishment_nas_mac(
 
 /// Computes the short MAC of a SERVICE REQUEST (TS 24.301 §9.9.3.28).
 ///
-/// - `count` is the uplink NAS COUNT of the message.
+/// - `count` is the uplink NAS COUNT of the message. A receiver gets it with
+///   [`estimate_from_low_bits(octet, 5)`](NasCount::estimate_from_low_bits),
+///   where `octet` is the second octet.
 /// - `first_octet` is the first octet of the message: 0xC7 when you send one. A
 ///   received one can also be 0xD7, 0xE7 or 0xF7.
 /// - `ksi_and_sequence_number` is the second octet: the KSI in the high 3 bits,

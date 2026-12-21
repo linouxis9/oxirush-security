@@ -326,6 +326,24 @@ impl CipheringContext {
     ///
     /// [`BitLengthExceedsData`](SecurityError::BitLengthExceedsData) if `data`
     /// is shorter than `bit_length`. `data` is then unchanged.
+    ///
+    /// # Examples
+    ///
+    /// 128-EEA2 test set 1 of TS 33.401 Annex C.1.1, 253 bits:
+    ///
+    /// ```
+    /// use oxirush_security::identity::Algorithm;
+    /// use oxirush_security::{Bearer, CipheringContext, Direction, nas_eps::KNasEnc};
+    ///
+    /// let key = KNasEnc::from_slice(&hex::decode("d3c5d592327fb11c4035c6680af8c6d1")?)?;
+    /// let mut data = hex::decode("981ba6824c1bfb1ab485472029b71d808ce33e2cc3c0b5fc1f3de8a6dc66b1f0")?;
+    /// let (count, bearer, downlink) = (0x398a_59b4_u32, Bearer::new(0x15)?, Direction::Downlink);
+    /// let context = CipheringContext::new(&key, Algorithm::Aes);
+    /// context.cipher_bits(count, bearer, downlink, &mut data, 253)?;
+    /// let ciphered = "e9fed8a63d155304d71df20bf3e82214b20ed7dad2f233dc3c22d7bdeeed8e78";
+    /// assert_eq!(hex::encode(&data), ciphered);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn cipher_bits(
         &self,
         count: impl Into<u32>,
