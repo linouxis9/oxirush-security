@@ -16,6 +16,8 @@
 
 ### Fixed
 
+- `{:?}` of a key that `kdf`, `extract_128` or `derive_algorithm_key` returned printed the key
+  with zeroize 1.9.0. The crate now needs 1.9.1.
 - In a build with `--cfg aes_backend="soft"`, MILENAGE could leave up to 184 octets of its
   stack uncleared.
 

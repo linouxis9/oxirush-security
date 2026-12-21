@@ -49,7 +49,8 @@ sha2 = { version = "0.11", default-features = false, features = ["zeroize"] }
 aes = { version = "0.9.2", features = ["hazmat", "zeroize"] }
 
 # Key material zeroization
-zeroize = { version = "1.9", default-features = false }
+# 1.9.1 is the first whose `Zeroizing` does not print its content.
+zeroize = { version = "1.9.1", default-features = false }
 
 # Constant-time comparison for SUCI MAC and constant_time_eq
 subtle = { version = "2.6", default-features = false }

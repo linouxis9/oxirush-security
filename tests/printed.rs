@@ -179,3 +179,22 @@ fn a_key_is_not_printed() {
     );
     assert!(printed.iter().all(|text| !text.contains("5a")));
 }
+
+/// The functions of `kdf` return the octets in a `Zeroizing`, which hides them
+/// since zeroize 1.9.1.
+#[test]
+fn a_key_of_the_module_kdf_is_not_printed() {
+    use oxirush_security::kdf;
+    let full = kdf::kdf(&[0x5a; 32], b"S");
+    for (printed, octets) in [
+        (format!("{full:?}"), &full[..]),
+        (format!("{:?}", kdf::extract_128(&full)), &full[16..]),
+        (
+            format!("{:?}", kdf::derive_algorithm_key(&full, 0x69, 1, 2)),
+            &kdf::derive_algorithm_key(&full, 0x69, 1, 2)[..],
+        ),
+    ] {
+        let shown = |octet: &u8| printed.contains(&octet.to_string());
+        assert!(!octets.iter().any(shown), "{printed}");
+    }
+}
