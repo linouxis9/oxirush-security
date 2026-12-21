@@ -12,7 +12,7 @@ cargo run --release
 ```
 
 ```text
-processor: AMD Ryzen 7 5700G with Radeon Graphics, with AES, VAES, AVX2, SHA, without AVX-512F
+processor: AMD Ryzen 7 5800X3D 8-Core Processor, with AES, VAES, AVX2, SHA, without AVX-512F
 the aes crate runs on the AES instructions, a block after the other
 oxirush-security runs: Vector256 (vector and AES instructions of 128 bits, eight generators side by side in a batch on AVX2)
 operation                                                                    form  depth  cleared  areas
@@ -20,16 +20,16 @@ nea_cipher 128-EEA2, 64 octets                                        vector cod
 CipheringContext::cipher 128-EEA2, 64 octets                          vector code    176     1792      1   nothing left (6 without the clearing)
 batch::mac of 128-EIA2, 16 x 61 octets, from contexts                 vector code   7944    18432      1   nothing left
 nas_5gs::derive_kamf                                                  vector code   1048     4096      1   nothing left (4 without the clearing)
-deconceal, Profile B                                                  vector code   4224    12288      1   nothing left (2 without the clearing)
+deconceal, Profile B                                                  vector code   4496    12288      1   nothing left (1 without the clearing)
 ...
-1703 leftovers are seen when nothing is cleared after an operation
+3206 leftovers are seen when nothing is cleared after an operation
 the deepest work for each number of octets that is cleared:
     1536    216  14 %   Zuc::next_word, scalar code
     1792    368  20 %   CipheringContext::cipher 128-EEA2, 1500 octets, vector code
-    2304    800  34 %   batch::cipher of 128-EEA2, 16 x 1500 octets, from keys, vector code
-    4096   1240  30 %   nas_5gs::compute_res_star, vector code
-    8192   2344  28 %   IntegrityContext::new 128-EIA2, scalar code
-   12288   4224  34 %   deconceal, Profile B, vector code
+    2304   1049  45 %   Milenage::answer_challenge, accepted, vector code
+    4096   1368  33 %   eap_aka_prime::Keys::derive, vector code
+    8192   2216  27 %   IntegrityContext::new 128-EIA2, vector code
+   12288   4496  36 %   deconceal, Profile B, vector code
    18432   7944  43 %   batch::mac of 128-EIA2, 16 x 61 octets, from contexts, vector code
 ```
 
@@ -58,24 +58,24 @@ measured:
 
 | Work | Cleared | Deepest on x86-64 | Deepest on emulated AArch64 |
 |------|--------:|------------------:|----------------------------:|
-| AES on its instructions, one message with a keyed context | 1792 | 848 | 688 |
-| AES on its instructions, from a key, and MILENAGE on them | 2304 | 992 | 1088 |
+| AES on its instructions, one message with a keyed context | 1792 | 864 | 688 |
+| AES on its instructions, from a key, and MILENAGE on them | 2304 | 1081 | 1088 |
 | One message of SNOW 3G or ZUC, a new generator | 4096 | 1872 | 1928 |
-| A derivation | 4096 | 1572 | 1336 |
+| A derivation | 4096 | 1700 | 1336 |
 | What goes through the `aes` crate: AES without its instructions, a new keyed context, the messages of a batch one after the other, MILENAGE without the AES instructions | 8192 on x86, 6144 elsewhere | 2992, and 3968 by the frames of the code for AVX-512F | 1760 |
 | Words of a generator, a comparison | 1536 | 736 | 400 |
-| SUCI | 12288 | 5337 | not in the program |
+| SUCI | 12288 | 5761 | not in the program |
 | Several messages side by side, the MILENAGE of several subscribers side by side | 18432 | 8000 | 8304 |
 
-The x86-64 figures are the largest of eighteen builds on an AMD Ryzen 7 5700G, with Rust
-1.88, 1.98 and 1.99 and with several optimization settings. For the MILENAGE operations,
-they include six CI builds. The AArch64 figures come from
+The x86-64 figures are the largest of 29 builds, on an AMD Ryzen 7 5700G and an AMD Ryzen
+7 5800X3D, with Rust 1.88, 1.98, 1.99 and 1.100 and with several optimization settings.
+For the MILENAGE operations, they include six CI builds. The AArch64 figures come from
 [`emulated-aarch64/`](../emulated-aarch64/README.md).
 
 The 3,968 octets of the `aes` crate were computed from its AVX-512F code in the binary,
 not measured.
 
-A build with debug assertions clears 49,152 octets. The deepest use there was 22,056.
+A build with debug assertions clears 49,152 octets. The deepest use there was 22,088.
 
 ## Processors
 
