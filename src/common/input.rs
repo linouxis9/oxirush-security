@@ -142,6 +142,8 @@ impl From<Bearer> for u8 {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NasCount(u32);
 
+const LOW_BITS: &str = "number of low bits: expected 1 to 8";
+
 impl NasCount {
     /// NAS COUNT 0, the first of a security context.
     pub const ZERO: Self = Self(0);
@@ -243,7 +245,7 @@ impl NasCount {
     ///
     /// # Errors
     ///
-    /// - [`OutOfRange`](SecurityError::OutOfRange): `bits` is not 1 to 8.
+    /// - [`InvalidParameter`](SecurityError::InvalidParameter): `bits` is not 1 to 8.
     /// - [`NasCountExhausted`](SecurityError::NasCountExhausted): the estimate
     ///   is above 2^24 - 1.
     pub const fn estimate_from_low_bits(
@@ -276,7 +278,8 @@ impl NasCount {
     ///
     /// # Errors
     ///
-    /// [`OutOfRange`](SecurityError::OutOfRange) if `bits` is not 1 to 8.
+    /// [`InvalidParameter`](SecurityError::InvalidParameter) if `bits` is not 1 to
+    /// 8.
     pub const fn wrapping_estimate_from_low_bits(
         self,
         low_bits: u8,
@@ -291,11 +294,7 @@ impl NasCount {
     // At most 2^24 + 254.
     const fn ahead(self, low_bits: u8, bits: u32) -> Result<u32, SecurityError> {
         if bits == 0 || bits > 8 {
-            return Err(SecurityError::OutOfRange {
-                field: "bits of a NAS sequence number",
-                maximum: 8,
-                got: bits as u64,
-            });
+            return Err(SecurityError::InvalidParameter(LOW_BITS));
         }
         let mask = (1u32 << bits) - 1;
         let ahead = (low_bits as u32 & mask).wrapping_sub(self.0 & mask) & mask;
@@ -510,11 +509,7 @@ mod tests {
         for bits in [0, 9, 32, u32::MAX] {
             assert_eq!(
                 estimate(0, 0, bits),
-                Err(SecurityError::OutOfRange {
-                    field: "bits of a NAS sequence number",
-                    maximum: 8,
-                    got: bits.into()
-                })
+                Err(SecurityError::InvalidParameter(LOW_BITS))
             );
         }
         // With eight bits, every lowest COUNT and every sequence number

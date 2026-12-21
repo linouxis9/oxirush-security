@@ -32,7 +32,10 @@ pub enum SecurityError {
         /// The number of octets given.
         got: usize,
     },
-    /// A parameter is not valid. The text says which one.
+    /// A parameter is not valid.
+    ///
+    /// The text is its name and what is expected, such as `ABBA: expected 2 to 255
+    /// octets`.
     InvalidParameter(&'static str),
     /// An identity is not valid.
     ///
@@ -87,31 +90,34 @@ impl core::fmt::Display for SecurityError {
                 name,
                 expected,
                 got,
-            } => write!(
-                f,
-                "invalid length of `{name}`: expected {expected} octets, got {got}"
-            ),
-            Self::InvalidParameter(reason) => write!(f, "invalid parameter: {reason}"),
-            Self::Identity(error) => write!(f, "invalid identity: {error}"),
+            } => write!(f, "invalid {name}: expected {expected} octets, found {got}"),
+            Self::InvalidParameter(reason) => write!(f, "invalid {reason}"),
+            Self::Identity(error) => error.fmt(f),
             Self::InputTooLong { maximum, got } => {
-                write!(f, "input too long: maximum {maximum} octets, got {got}")
+                write!(
+                    f,
+                    "input too long: expected at most {maximum} octets, found {got}"
+                )
             }
             Self::OutOfRange {
                 field,
                 maximum,
                 got,
-            } => write!(f, "{field} out of range: maximum {maximum}, got {got}"),
+            } => write!(
+                f,
+                "invalid {field}: expected at most {maximum}, found {got}"
+            ),
             Self::UnsupportedAlgorithm(identifier) => {
-                write!(f, "unsupported algorithm identifier {identifier}")
+                write!(f, "invalid algorithm: expected 0 to 3, found {identifier}")
             }
             Self::BitLengthExceedsData { bits, octets } => write!(
                 f,
-                "bit length {bits} exceeds the {octets} octets of the buffer"
+                "invalid bit length: expected at most the bits of {octets} octets, found {bits}"
             ),
             Self::NasCountExhausted => {
-                f.write_str("no NAS COUNT is left after 16777215: a new security context is needed")
+                f.write_str("no NAS COUNT after 16777215: a new security context is needed")
             }
-            Self::MacFailure => f.write_str("MAC failure: the MAC is not the one that K gives"),
+            Self::MacFailure => f.write_str("wrong MAC in the AUTN or the AUTS"),
         }
     }
 }
@@ -156,22 +162,22 @@ mod tests {
                     expected: 32,
                     got: 31,
                 },
-                "invalid length of `KAmf`: expected 32 octets, got 31",
+                "invalid KAmf: expected 32 octets, found 31",
             ),
             (
-                SecurityError::InvalidParameter("ABBA is 2 to 255 octets long"),
-                "invalid parameter: ABBA is 2 to 255 octets long",
+                SecurityError::InvalidParameter("ABBA: expected 2 to 255 octets"),
+                "invalid ABBA: expected 2 to 255 octets",
             ),
             (
                 SecurityError::from(oxirush_utils::identity::Plmn::new("208", "9").unwrap_err()),
-                "invalid identity: `mnc` has 1 digit, and must have 2 or 3",
+                "invalid mnc: expected 2 or 3 digits, found 1",
             ),
             (
                 SecurityError::InputTooLong {
                     maximum: 65535,
                     got: 65536,
                 },
-                "input too long: maximum 65535 octets, got 65536",
+                "input too long: expected at most 65535 octets, found 65536",
             ),
             (
                 SecurityError::OutOfRange {
@@ -179,26 +185,26 @@ mod tests {
                     maximum: 0x00ff_ffff,
                     got: 0x0100_0000,
                 },
-                "NAS COUNT out of range: maximum 16777215, got 16777216",
+                "invalid NAS COUNT: expected at most 16777215, found 16777216",
             ),
             (
                 SecurityError::UnsupportedAlgorithm(5),
-                "unsupported algorithm identifier 5",
+                "invalid algorithm: expected 0 to 3, found 5",
             ),
             (
                 SecurityError::BitLengthExceedsData {
                     bits: 17,
                     octets: 2,
                 },
-                "bit length 17 exceeds the 2 octets of the buffer",
+                "invalid bit length: expected at most the bits of 2 octets, found 17",
             ),
             (
                 SecurityError::NasCountExhausted,
-                "no NAS COUNT is left after 16777215: a new security context is needed",
+                "no NAS COUNT after 16777215: a new security context is needed",
             ),
             (
                 SecurityError::MacFailure,
-                "MAC failure: the MAC is not the one that K gives",
+                "wrong MAC in the AUTN or the AUTS",
             ),
         ] {
             assert_eq!(error.to_string(), text);

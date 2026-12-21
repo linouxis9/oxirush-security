@@ -90,7 +90,7 @@ impl Constants {
             for j in i + 1..5 {
                 if (c[i], r[i]) == (c[j], r[j]) {
                     return Err(SecurityError::InvalidParameter(
-                        "the pairs (ci, ri) of MILENAGE are all different",
+                        "constants of MILENAGE: expected a different pair (c, r) for each function",
                     ));
                 }
             }

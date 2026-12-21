@@ -42,7 +42,7 @@ impl TryFrom<u8> for NasConnection {
             1 => Ok(Self::ThreeGpp),
             2 => Ok(Self::Non3Gpp),
             _ => Err(SecurityError::InvalidParameter(
-                "NAS connection identifier must be 1 or 2",
+                "NAS connection identifier: expected 1 or 2",
             )),
         }
     }

@@ -23,4 +23,4 @@ panic = "abort"
 # oxirush-utils 0.6.0 is not released yet: the crate takes it from this revision until its
 # release.
 [patch.crates-io]
-oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "5b4e27f1091c02afafb79b9b24787a5784d41862" }
+oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "686cbdbf292a9f2b9982686ecd27d667294c25b9" }

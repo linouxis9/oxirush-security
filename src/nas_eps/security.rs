@@ -167,7 +167,7 @@ pub fn service_request_short_mac(
 ) -> Result<u16, SecurityError> {
     if !matches!(first_octet, 0xc7 | 0xd7 | 0xe7 | 0xf7) {
         return Err(SecurityError::InvalidParameter(
-            "the first octet is not that of a SERVICE REQUEST",
+            "first octet of a SERVICE REQUEST: expected 0xc7, 0xd7, 0xe7 or 0xf7",
         ));
     }
     Ok(nas_mac(

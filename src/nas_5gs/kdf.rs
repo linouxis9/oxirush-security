@@ -142,7 +142,7 @@ pub fn derive_kamf(kseaf: &KSeaf, supi: &str, abba: &[u8]) -> Result<KAmf, Secur
     wipe::derivation(|| {
         if !(2..=255).contains(&abba.len()) {
             return Err(SecurityError::InvalidParameter(
-                "ABBA is 2 to 255 octets long",
+                "ABBA: expected 2 to 255 octets",
             ));
         }
         let parameters = [checked_parameter(supi.as_bytes())?, abba];
@@ -200,7 +200,7 @@ fn response_star(
 ) -> Result<[u8; 16], SecurityError> {
     if !(4..=16).contains(&response.len()) {
         return Err(SecurityError::InvalidParameter(
-            "RES and XRES are 4 to 16 octets long",
+            "RES or XRES: expected 4 to 16 octets",
         ));
     }
     let sn_name = checked_parameter(sn_name)?;
@@ -572,7 +572,7 @@ pub fn derive_ksn(kgnb: &KGnb, sn_counter: u16) -> KSn {
 fn checked_procedure_counter(counter: u16) -> Result<[u8; 2], SecurityError> {
     if counter == 0 {
         Err(SecurityError::InvalidParameter(
-            "SoR/UPU counter zero is reserved",
+            "SoR or UPU counter: expected at least 1, found 0",
         ))
     } else {
         Ok(counter.to_be_bytes())
@@ -1147,7 +1147,7 @@ mod tests {
         for length in [0, 3, 17] {
             assert_eq!(
                 compute_xres_star(&ck, &ik, b"5G:x", &rand, &vec![0; length]).unwrap_err(),
-                SecurityError::InvalidParameter("RES and XRES are 4 to 16 octets long")
+                SecurityError::InvalidParameter("RES or XRES: expected 4 to 16 octets")
             );
             assert!(compute_res_star(&ck, &ik, b"5G:x", &rand, &vec![0; length]).is_err());
         }
@@ -1159,7 +1159,7 @@ mod tests {
         for length in [0, 1, 256] {
             assert_eq!(
                 derive_kamf(&kseaf, supi, &vec![0; length]).unwrap_err(),
-                SecurityError::InvalidParameter("ABBA is 2 to 255 octets long")
+                SecurityError::InvalidParameter("ABBA: expected 2 to 255 octets")
             );
         }
         assert!(derive_kamf(&kseaf, supi, &[0; 255]).is_ok());

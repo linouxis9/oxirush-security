@@ -153,46 +153,50 @@ pub enum SuciError {
 impl fmt::Display for SuciError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Truncated => f.write_str("the SUCI is truncated"),
-            Self::NotASuci => f.write_str("the mobile identity is not a SUCI"),
+            Self::Truncated => f.write_str("truncated SUCI"),
+            Self::NotASuci => f.write_str("expected a SUCI, found another mobile identity"),
             Self::HomeNetwork => {
-                f.write_str("the home network identifier is not an MCC and an MNC")
+                f.write_str("invalid home network identifier: expected an MCC and an MNC")
             }
-            Self::RoutingIndicator => f.write_str("invalid routing indicator"),
+            Self::RoutingIndicator => f.write_str(
+                "invalid routing indicator: expected 1 to 4 digits, or 0 for a GCI or a GLI",
+            ),
             Self::UnknownScheme(identifier) => {
-                write!(f, "unknown protection scheme identifier {identifier}")
+                write!(f, "unknown protection scheme {identifier}")
             }
             Self::KeyIdentifier(identifier) => write!(
                 f,
-                "home network public key identifier {identifier} is not one of the scheme"
+                "invalid home network public key identifier for the scheme: {identifier}"
             ),
-            Self::SchemeOutput => f.write_str("the scheme output is not an identity in clear"),
-            Self::SupiType(kind) => write!(f, "undefined SUPI type {kind}"),
+            Self::SchemeOutput => {
+                f.write_str("invalid scheme output: expected an identity in clear")
+            }
+            Self::SupiType(kind) => write!(f, "unknown SUPI type {kind}"),
             Self::SupiTypeMismatch => {
-                f.write_str("the SUPI type of the NAI is not that of the mobile identity")
+                f.write_str("the NAI and the mobile identity have different SUPI types")
             }
-            Self::NullSchemeRequired => {
-                f.write_str("a GCI or a GLI has the null scheme and no other")
-            }
-            Self::Nai(error) => write!(f, "the NAI is not one: {error}"),
+            Self::NullSchemeRequired => f.write_str("expected the null scheme for a GCI or a GLI"),
+            Self::Nai(error) => error.fmt(f),
             Self::MncLengthUnknown => {
-                f.write_str("the realm of an IMSI does not say how many digits its MNC has")
+                f.write_str("unknown number of MNC digits in the realm of an IMSI")
             }
-            Self::MissingKey => f.write_str("no home network private key for the SUCI"),
+            Self::MissingKey => f.write_str("missing home network private key"),
             Self::WrongKeyType { suci, key } => write!(
                 f,
-                "a home network private key of {key:?} for a SUCI of {suci:?}"
+                "expected a home network private key of {suci:?}, found one of {key:?}"
             ),
             Self::ProprietaryScheme(identifier) => write!(
                 f,
-                "protection scheme {identifier} is one of the home operator"
+                "unsupported protection scheme {identifier}, which the home operator defines"
             ),
-            Self::MalformedPoint => f.write_str("malformed ephemeral public key"),
-            Self::MacMismatch => f.write_str("MAC verification failed"),
-            Self::Plaintext => f.write_str("the de-concealed plaintext is not an identity"),
+            Self::MalformedPoint => f.write_str("invalid ephemeral public key"),
+            Self::MacMismatch => f.write_str("wrong MAC tag"),
+            Self::Plaintext => {
+                f.write_str("invalid plaintext: expected an identity of the SUPI type")
+            }
             Self::InvalidKey => f.write_str("invalid home network key"),
             Self::Identity => f.write_str("the identity cannot be concealed"),
-            Self::RandomSource => f.write_str("the system random number generator failed"),
+            Self::RandomSource => f.write_str("the random number generator of the system failed"),
         }
     }
 }
@@ -1013,24 +1017,21 @@ mod tests {
     #[test]
     fn each_error_says_what_failed() {
         for (error, text) in [
-            (SuciError::Truncated, "the SUCI is truncated"),
-            (
-                SuciError::UnknownScheme(3),
-                "unknown protection scheme identifier 3",
-            ),
+            (SuciError::Truncated, "truncated SUCI"),
+            (SuciError::UnknownScheme(3), "unknown protection scheme 3"),
             (
                 SuciError::KeyIdentifier(255),
-                "home network public key identifier 255 is not one of the scheme",
+                "invalid home network public key identifier for the scheme: 255",
             ),
             (
                 SuciError::WrongKeyType {
                     suci: ProtectionScheme::PROFILE_A,
                     key: ProtectionScheme::PROFILE_B,
                 },
-                "a home network private key of ProtectionScheme(2: profile B) for a SUCI of \
-                 ProtectionScheme(1: profile A)",
+                "expected a home network private key of ProtectionScheme(1: profile A), found \
+                 one of ProtectionScheme(2: profile B)",
             ),
-            (SuciError::MacMismatch, "MAC verification failed"),
+            (SuciError::MacMismatch, "wrong MAC tag"),
         ] {
             assert_eq!(error.to_string(), text);
         }
@@ -1038,8 +1039,7 @@ mod tests {
         assert_eq!(
             SuciError::from(NaiSuci::parse("type1.rid0.schid1.hnkey1.ecckey00@a.b").unwrap_err())
                 .to_string(),
-            "the NAI is not one: `ecckey` is written as the octets of the ephemeral public key \
-             of its profile"
+            "invalid ecckey: expected 32 octets for profile A or 33 for profile B"
         );
         fn is_an_error<T: core::error::Error + Send + Sync + Copy + 'static>() {}
         is_an_error::<SuciError>();

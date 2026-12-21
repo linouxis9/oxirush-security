@@ -14,6 +14,11 @@
 - **Breaking:** `identity` is that of oxirush-utils 0.6. Update your other dependencies on
   oxirush-utils together.
 
+- The text of each error is shorter and has one form: `invalid K: expected 16 octets,
+  found 15`.
+- `NasCount::estimate_from_low_bits()` returns `InvalidParameter`, not `OutOfRange`, for a
+  number of bits that is not 1 to 8.
+
 ### Fixed
 
 - `Milenage::answer_challenge()` left CK, IK and RES on the stack. `Milenage::new()`,

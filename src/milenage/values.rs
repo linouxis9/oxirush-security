@@ -36,7 +36,7 @@ key! {
     /// // A key is never printed, and a K of another length is refused
     /// assert_eq!(format!("{k:?}"), "K(..)");
     /// let error = K::from_slice(&octets[..15]).unwrap_err();
-    /// assert_eq!(error.to_string(), "invalid length of `K`: expected 16 octets, got 15");
+    /// assert_eq!(error.to_string(), "invalid K: expected 16 octets, found 15");
     /// ```
     K, 16
 }
