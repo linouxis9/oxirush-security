@@ -442,9 +442,9 @@ mod tests {
         }
     }
 
-    /// The feedback of the LFSR, reduced once, is the chain of additions
-    /// modulo 2^31 - 1 that TS 35.222 writes, on states that look random
-    /// and on those whose sum is a multiple of the modulus.
+    /// The feedback of the LFSR is reduced once. The result is that of the
+    /// additions modulo 2^31 - 1 in TS 35.222. The states are random ones,
+    /// and ones whose sum is a multiple of the modulus.
     #[test]
     fn the_feedback_is_the_sum_modulo_the_mersenne_prime() {
         /// v = a + b mod (2^31 - 1), as the specification adds.

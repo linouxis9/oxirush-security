@@ -22,11 +22,13 @@
 //! oxirush-security-compare <implementation> <case> <iterations>
 //! ```
 //!
-//! The cases are `av`, an authentication vector of MILENAGE from K, OPc,
-//! RAND, SQN and AMF, and `nea1` to `nia3`, the ciphering or the MAC of a
-//! message of 1500 octets. The program does the case `iterations` times and
-//! prints the nanoseconds, the allocations and the octets allocated per
-//! operation, and the peak memory of the program in KiB.
+//! The case `av` is an authentication vector of MILENAGE from K, OPc, RAND,
+//! SQN and AMF. The cases `nea1` to `nia3` are the ciphering or the MAC of a
+//! message of 1500 octets.
+//!
+//! The program does the case `iterations` times. It prints the nanoseconds,
+//! the allocations and the allocated octets of one operation, and the peak
+//! memory of the program in KiB.
 
 use oxirush_security::identity::Algorithm;
 use std::alloc::{GlobalAlloc, Layout, System};

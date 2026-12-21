@@ -827,8 +827,8 @@ mod tests {
     }
 
     /// 128-EIA2 is AES-CMAC of COUNT, BEARER, DIRECTION, 26 zero bits and
-    /// the message (TS 33.401 Annex B.2.3), at every length in bits up to
-    /// a few blocks, on the AES instructions and without them.
+    /// the message (TS 33.401 Annex B.2.3). The test compares every length
+    /// in bits up to a few blocks, with and without the AES instructions.
     #[test]
     fn eia2_is_the_cmac_of_the_prefix_and_the_message() {
         let mut state = 0x6a09_e667_f3bc_c908u64;
@@ -1041,8 +1041,8 @@ mod tests {
     }
 
     /// The bits after `bit_length` in the last octet are not part of the
-    /// message (TS 33.401 Annex C.2 gives lengths that are not multiples
-    /// of 8), with every algorithm and at every length of a short message.
+    /// message, for every algorithm and every length of a short message.
+    /// TS 33.401 Annex C.2 has lengths that are not multiples of 8.
     #[test]
     fn unused_bits_of_the_last_octet_are_ignored() {
         crate::bounded(|| {

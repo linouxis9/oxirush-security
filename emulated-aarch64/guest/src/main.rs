@@ -54,11 +54,13 @@ static REPORT: Kept<[u64; 19]> = Kept(UnsafeCell::new([0; 19]));
 /// instructions when the low bit of `flags` is zero, and on the scalar
 /// code otherwise.
 ///
-/// From [`PREPARE`], [`RUN`] and [`CLEARED`] on, the call prepares an
-/// operation of `leftovers.rs`, runs it, or gives the address of what was
-/// cleared since the operation was prepared and of where its value is.
-/// The second bit of `flags` runs the operation without the clearing that
-/// follows its work: what is then given is what would have been cleared.
+/// From [`PREPARE`] on, the call prepares an operation of `leftovers.rs`,
+/// and from [`RUN`] on, it runs the operation. For [`CLEARED`], it gives the
+/// address of a report: the areas that were cleared since the operation was
+/// prepared, and where its value is.
+///
+/// With the second bit of `flags`, nothing is cleared, and the report has
+/// the areas that would have been.
 #[unsafe(no_mangle)]
 pub extern "C" fn check(case: u64, flags: u64) -> u64 {
     let (scalar, unwiped) = (flags & 1 != 0, flags & 2 != 0);

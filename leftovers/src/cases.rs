@@ -60,9 +60,8 @@ fn kept<T>(value: T) -> &'static T {
     Box::leak(Box::new(value))
 }
 
-/// A value that is not dropped: what a function allocated for its
-/// operation is not freed after it, and the value of an operation is not
-/// wiped, either of which would write on the stack that the scan reads.
+/// A value that is not dropped. To free or to wipe it would write on the
+/// stack that the scan reads.
 fn spare<T>(value: T) -> ManuallyDrop<T> {
     ManuallyDrop::new(value)
 }

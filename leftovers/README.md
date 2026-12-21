@@ -67,10 +67,10 @@ measured:
 | SUCI | 12288 | 5761 | not in the program |
 | Several messages side by side, the MILENAGE of several subscribers side by side | 18432 | 8000 | 8304 |
 
-The x86-64 figures are the largest of 29 builds, on an AMD Ryzen 7 5700G and an AMD Ryzen
-7 5800X3D, with Rust 1.88, 1.98, 1.99 and 1.100 and with several optimization settings.
-For the MILENAGE operations, they include six CI builds. The AArch64 figures come from
-[`emulated-aarch64/`](../emulated-aarch64/README.md).
+The x86-64 figures are the largest of 29 builds with several optimization settings. The
+processors were an AMD Ryzen 7 5700G and an AMD Ryzen 7 5800X3D, and the compilers Rust
+1.88, 1.98, 1.99 and 1.100. For the MILENAGE operations, the figures include six CI
+builds. The AArch64 figures come from [`emulated-aarch64/`](../emulated-aarch64/README.md).
 
 The 3,968 octets of the `aes` crate were computed from its AVX-512F code in the binary,
 not measured.

@@ -1088,10 +1088,10 @@ mod tests {
         assert_eq!(hex::encode(steps.mac_tag), mac_tag.to_lowercase());
     }
 
-    /// One data set of Annex C.4 through the public forms: the ephemeral
-    /// public key and the shared secret of the ephemeral private key, the
-    /// keying data step by step, and, for an IMSI, the scheme output of the
-    /// concealment with that ephemeral key.
+    /// Checks one data set of Annex C.4 with the public functions: the
+    /// ephemeral public key, the shared secret and the keying data. For an
+    /// IMSI, it also checks the scheme output of the concealment with that
+    /// ephemeral key.
     fn check_annex_c4_set(
         home: &HomeNetworkPublicKey,
         ephemeral: &EphemeralPrivateKey,

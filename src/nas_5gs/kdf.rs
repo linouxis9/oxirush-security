@@ -1120,10 +1120,10 @@ mod tests {
         );
     }
 
-    /// A parameter of variable length that does not fit the two-octet L of
-    /// TS 33.220 Annex B.2, a RES outside the 4 to 16 octets of
-    /// TS 33.102 §6.3.7, and an ABBA outside the 2 to 255 of
-    /// TS 24.501 §9.11.3.10.
+    /// - A parameter that is too long for the two octets of its length
+    ///   (TS 33.220 Annex B.2).
+    /// - A RES that does not have 4 to 16 octets (TS 33.102 §6.3.7).
+    /// - An ABBA that does not have 2 to 255 octets (TS 24.501 §9.11.3.10).
     #[test]
     fn inputs_that_the_kdf_cannot_take_are_errors() {
         let (ck, ik, rand) = (Ck::new(&[0; 16]), Ik::new(&[0; 16]), Rand::new(&[0; 16]));
@@ -1233,9 +1233,9 @@ mod tests {
         assert_ne!(derive_nh(&kamf, &nh), nh);
     }
 
-    /// TS 33.501 Annex A.7.0: P0 of the derivation of KAMF is the SUPI as
-    /// TS 23.003 §2.2 has an IMSI, its digits, and not the form of the
-    /// service based interfaces with `imsi-` in front.
+    /// TS 33.501 Annex A.7.0: P0 of the derivation of KAMF is the SUPI. For
+    /// an IMSI, it has the digits only (TS 23.003 §2.2). The service based
+    /// interfaces write `imsi-` in front.
     ///
     /// The keys are those that Open5GS (`ogs_kdf_kausf_5gs`,
     /// `ogs_kdf_kseaf`, `ogs_kdf_kamf`, v2.7.6) and Python's `hmac` give
