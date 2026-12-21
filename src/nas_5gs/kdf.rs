@@ -776,7 +776,8 @@ pub fn derive_kasme_srvcc(kamf: &KAmf, dl_nas_count: NasCount) -> KAsme {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::kdf::{extract_128, kdf};
+    use crate::common::kdf::extract_128;
+    use crate::common::sha256::hmac_sha256;
 
     fn count(value: u32) -> NasCount {
         NasCount::new(value).unwrap()
@@ -882,7 +883,7 @@ mod tests {
         let key = [0x5a; 32];
         let (kamf, kgnb, ksn) = (KAmf::new(&key), KGnb::new(&key), KSn::new(&key));
         let expected =
-            |kind: u8, identity: u8| *extract_128(&kdf(&key, &[0x69, kind, 0, 1, identity, 0, 1]));
+            |kind: u8, id: u8| *extract_128(&hmac_sha256(&key, &[0x69, kind, 0, 1, id, 0, 1]));
         for (identity, ciphering, integrity) in [
             (0, Algorithm::Null, Algorithm::Null),
             (1, Algorithm::Snow3g, Algorithm::Snow3g),
@@ -906,7 +907,7 @@ mod tests {
         let kamf = KAmf::new(&[0x5a; 32]);
         assert_eq!(
             derive_kasme_srvcc(&kamf, count(0x0102)),
-            *kdf(
+            hmac_sha256(
                 kamf.as_octets(),
                 &[0x7d, 0x00, 0x00, 0x01, 0x02, 0x00, 0x04]
             )
@@ -921,16 +922,25 @@ mod tests {
         let (kamf, kasme) = (KAmf::new(&key), KAsme::new(&key));
         let count = count(0x0012_3456);
         let s = |fc: u8| [fc, 0x00, 0x12, 0x34, 0x56, 0x00, 0x04];
-        assert_eq!(derive_mapped_kasme_idle(&kamf, count), *kdf(&key, &s(0x73)));
+        assert_eq!(
+            derive_mapped_kasme_idle(&kamf, count),
+            hmac_sha256(&key, &s(0x73))
+        );
         assert_eq!(
             derive_mapped_kasme_handover(&kamf, count),
-            *kdf(&key, &s(0x74))
+            hmac_sha256(&key, &s(0x74))
         );
-        assert_eq!(derive_mapped_kamf_idle(&kasme, count), *kdf(&key, &s(0x75)));
+        assert_eq!(
+            derive_mapped_kamf_idle(&kasme, count),
+            hmac_sha256(&key, &s(0x75))
+        );
         let nh = crate::nas_eps::Nh::new(&[0x5a; 32]);
         let mut s = [0x5a; 35];
         (s[0], s[33], s[34]) = (0x76, 0x00, 0x20);
-        assert_eq!(derive_mapped_kamf_handover(&kasme, &nh), *kdf(&key, &s));
+        assert_eq!(
+            derive_mapped_kamf_handover(&kasme, &nh),
+            hmac_sha256(&key, &s)
+        );
     }
 
     #[test]
@@ -1068,7 +1078,7 @@ mod tests {
         );
         assert_eq!(
             derive_kamf_prime_idle(&kamf, count(0x0012_3456)),
-            *kdf(&key, &[0x72, 0x00, 0, 1, 0x00, 0x12, 0x34, 0x56, 0, 4])
+            hmac_sha256(&key, &[0x72, 0x00, 0, 1, 0x00, 0x12, 0x34, 0x56, 0, 4])
         );
         assert_eq!(
             hex::encode(derive_ksn(&kgnb, 0x1234).as_octets()),
@@ -1120,7 +1130,7 @@ mod tests {
         // 2^32 - 1 in the COUNT parameter, and the access type of 3GPP
         assert_eq!(
             derive_kgnb(&kamf, AccessKeyCount::HandoverWithNewKey),
-            *kdf(
+            hmac_sha256(
                 kamf.as_octets(),
                 &[0x6e, 0xff, 0xff, 0xff, 0xff, 0, 4, 0x01, 0, 1]
             )
@@ -1323,7 +1333,7 @@ mod tests {
         let nai = Supi::parse("nai-user17@example.com").unwrap();
         assert_eq!(
             derive_kamf(&kseaf, nai.identity(), &[0, 0]).unwrap(),
-            *kdf(
+            hmac_sha256(
                 kseaf.as_octets(),
                 b"\x6duser17@example.com\x00\x12\x00\x00\x00\x02"
             )

@@ -915,6 +915,17 @@ fn derivations(cases: &mut Cases) {
                 crate::owned(&value);
             });
         };
+        // A derivation with a parameter that is a key
+        ($name:literal, $key:expr, $fc:literal, $parameter:expr, $call:expr) => {
+            let s = s($fc, &[$parameter.as_octets()]);
+            let mut secrets = hmac_secrets("the key of the derivation", $key.as_octets(), &s);
+            secrets.push(secret("the key in S", $parameter.as_octets()));
+            cases.add($name, 1, secrets, move || {
+                crate::here();
+                let value = spare($call);
+                crate::owned(&value);
+            });
+        };
     }
     of!(
         "nas_5gs::derive_knas_int",
@@ -974,6 +985,8 @@ fn derivations(cases: &mut Cases) {
     of!(
         "nas_5gs::derive_nh",
         kamf,
+        0x6f,
+        kgnb,
         nas_5gs::derive_nh(black_box(kamf), kgnb)
     );
     of!(
@@ -994,6 +1007,8 @@ fn derivations(cases: &mut Cases) {
     of!(
         "nas_5gs::derive_mapped_kamf_handover",
         kasme,
+        0x76,
+        eps_nh,
         nas_5gs::derive_mapped_kamf_handover(black_box(kasme), eps_nh)
     );
     of!(
@@ -1139,6 +1154,8 @@ fn derivations(cases: &mut Cases) {
     of!(
         "nas_eps::derive_nh",
         kasme,
+        0x12,
+        kenb,
         nas_eps::derive_nh(black_box(kasme), kenb)
     );
     of!(
@@ -1231,13 +1248,17 @@ fn derivations(cases: &mut Cases) {
         ));
         crate::owned(&value);
     });
-    let message = s(0x42, &[b"a derivation that the crate does not have"]);
-    let s_kdf = message.clone();
-    derivation(cases, "kdf::kdf", master, Some(s_kdf), move || {
-        crate::here();
-        let value = spare(kdf(black_box(master), &message));
-        crate::owned(&value);
-    });
+    of!(
+        "kdf::kdf, NH from KAMF and KgNB",
+        kamf,
+        0x6f,
+        kgnb,
+        kdf(
+            black_box(kamf).as_octets(),
+            0x6f,
+            &[black_box(kgnb).as_octets()]
+        )
+    );
     let s_key = s(0x69, &[&[0x02], &[0x02]]);
     derivation(
         cases,
@@ -1929,7 +1950,7 @@ const WITHOUT_A_KEY: &str = "
     NasCount::wrapping_estimate NasCount::wrapping_estimate_from_low_bits
     NasCount::wrapping_next
     implementation select_ciphering_algorithm select_integrity_algorithm
-    build_s compute_hash_mme serving_network_name
+    compute_hash_mme serving_network_name
     Amf::separation_bit Autn::sqn_xor_ak Constants::new Milenage::constants
     Sqn::from_seq_ind Sqn::get Sqn::ind Sqn::seq
     EphemeralPrivateKey::scheme HomeNetworkPrivateKey::scheme

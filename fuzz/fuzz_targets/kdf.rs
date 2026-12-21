@@ -1,7 +1,7 @@
 //! The key derivation function of TS 33.220 Annex B.2 on any key, any FC and any
-//! parameters: `build_s` lays out FC, then each parameter with its length in two octets,
-//! and refuses one longer than 65535 octets; `kdf` is HMAC-SHA-256 of the key and S, as
-//! the `hmac` crate computes it; `extract_128` takes the 128 least significant bits. The
+//! parameters: `kdf` is HMAC-SHA-256, as the `hmac` crate computes it, of the key and S,
+//! which is FC, then each parameter with its length in two octets. It refuses a parameter
+//! longer than 65535 octets. `extract_128` takes the 128 least significant bits. The
 //! derivations of KAUSF, KSEAF and KAMF (TS 33.501 Annex A.2, A.6 and A.7), which take a
 //! serving network name, a SUPI and an ABBA of any length, are the KDF of their FC and
 //! parameters, or refuse what their clause does not have.
@@ -9,7 +9,7 @@
 
 use hmac::{Hmac, KeyInit, Mac};
 use libfuzzer_sys::fuzz_target;
-use oxirush_security::kdf::{build_s, extract_128, kdf};
+use oxirush_security::kdf::{extract_128, kdf};
 use oxirush_security::nas_5gs::{KAusf, KSeaf, derive_kamf, derive_kausf, derive_kseaf};
 use oxirush_security::{Autn, Ck, Ik, SecurityError};
 use sha2::Sha256;
@@ -63,13 +63,10 @@ fuzz_target!(|bytes: &[u8]| {
     let parameters = parameters(rest);
     let views: Vec<&[u8]> = parameters.iter().map(Vec::as_slice).collect();
 
-    // S, and the KDF over it
-    let expected = s(*fc, &views);
-    match (build_s(*fc, &views), &expected) {
-        (Ok(built), Some(expected)) => {
-            assert_eq!(&built, expected, "S");
-            let derived = kdf(key, &built);
-            assert_eq!(*derived, hmac_sha256(key, &built), "KDF");
+    // The KDF, over the S that this target lays out
+    match (kdf(key, *fc, &views), s(*fc, &views)) {
+        (Ok(derived), Some(s)) => {
+            assert_eq!(*derived, hmac_sha256(key, &s), "KDF");
             assert_eq!(
                 *extract_128(&derived),
                 derived[16..],
@@ -77,7 +74,7 @@ fuzz_target!(|bytes: &[u8]| {
             );
         }
         (Err(SecurityError::InputTooLong { .. }), None) => {}
-        (built, expected) => panic!("build_s gives {built:?} where S is {expected:?}"),
+        (derived, s) => panic!("the KDF gives {derived:?} where S is {s:?}"),
     }
 
     // KAUSF, KSEAF and KAMF of the octets of the key, a serving network name, a SUPI and

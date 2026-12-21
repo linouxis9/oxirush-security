@@ -234,9 +234,6 @@ fn bounded(test: impl FnOnce() + Send + 'static) {
 ///
 /// Use it for a key that the crate does not derive.
 pub mod kdf {
-    #[cfg(feature = "alloc")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
-    pub use crate::common::kdf::build_s;
     pub use crate::common::kdf::{derive_algorithm_key, extract_128, kdf};
 }
 

@@ -23,8 +23,9 @@ use super::keys::{
 };
 use crate::SecurityError;
 use crate::common::input::{AccessKeyCount, NasCount};
-use crate::common::kdf::{algorithm_key, checked_parameter, derive, kdf};
+use crate::common::kdf::{algorithm_key, checked_parameter, derive};
 use crate::common::keys::{Autn, Ck, Ik};
+use crate::common::sha256::hmac_sha256;
 use crate::common::wipe;
 use crate::nas_5gs::KGnb;
 use oxirush_utils::identity::Algorithm;
@@ -375,7 +376,7 @@ pub fn derive_skwt(kenb: &KEnb, wt_counter: u16) -> SKwt {
 ///
 /// `plain_request` is the message without NAS protection, as the UE sent it.
 pub fn compute_hash_mme(plain_request: &[u8]) -> [u8; 8] {
-    let full = kdf(&[0; 32], plain_request);
+    let full = hmac_sha256(&[0; 32], plain_request);
     let mut hash = [0; 8];
     hash.copy_from_slice(&full[24..]);
     hash
@@ -384,7 +385,7 @@ pub fn compute_hash_mme(plain_request: &[u8]) -> [u8; 8] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::kdf::{extract_128, kdf};
+    use crate::common::kdf::extract_128;
 
     fn count(value: u32) -> NasCount {
         NasCount::new(value).unwrap()
@@ -403,7 +404,7 @@ mod tests {
         let key = [0x5a; 32];
         let (kasme, kenb) = (KAsme::new(&key), KEnb::new(&key));
         let expected =
-            |kind: u8, identity: u8| *extract_128(&kdf(&key, &[0x15, kind, 0, 1, identity, 0, 1]));
+            |kind: u8, id: u8| *extract_128(&hmac_sha256(&key, &[0x15, kind, 0, 1, id, 0, 1]));
         for (identity, ciphering, integrity) in [
             (0, Algorithm::Null, Algorithm::Null),
             (1, Algorithm::Snow3g, Algorithm::Snow3g),

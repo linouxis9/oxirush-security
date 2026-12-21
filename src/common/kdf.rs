@@ -24,33 +24,35 @@ use zeroize::Zeroizing;
 // The length of a parameter has two octets.
 const MAXIMUM_PARAMETER: usize = u16::MAX as usize;
 
-/// Returns HMAC-SHA-256 of `s` with `key`, the KDF of TS 33.220 Annex B.2.
+/// Derives a key with the KDF of TS 33.220 Annex B.2.
 ///
-/// `s` is what [`build_s`](crate::kdf::build_s) returns. The result is a key,
-/// which is wiped when it is dropped.
-pub fn kdf(key: &[u8], s: &[u8]) -> Zeroizing<[u8; 32]> {
-    wipe::derivation(|| Zeroizing::new(super::sha256::hmac_sha256(key, s)))
-}
-
-/// Builds the string S of the KDF: `fc`, then each parameter with its length.
+/// It is HMAC-SHA-256 with `key` of the string S: `fc`, then each parameter with
+/// its length. The result is wiped when it is dropped.
 ///
 /// # Errors
 ///
 /// [`InputTooLong`](SecurityError::InputTooLong) if a parameter is longer than
 /// 65,535 octets.
-#[cfg(feature = "alloc")]
-#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
-pub fn build_s(fc: u8, params: &[&[u8]]) -> Result<alloc::vec::Vec<u8>, SecurityError> {
-    // The vector never grows: a move would leave a copy of a key in freed
-    // memory.
-    let mut s =
-        alloc::vec::Vec::with_capacity(1 + params.iter().map(|p| p.len() + 2).sum::<usize>());
-    s.push(fc);
-    for parameter in params {
-        s.extend_from_slice(checked_parameter(parameter)?);
-        s.extend_from_slice(&(parameter.len() as u16).to_be_bytes());
-    }
-    Ok(s)
+///
+/// # Examples
+///
+/// ```
+/// use oxirush_security::kdf::kdf;
+/// use oxirush_security::nas_5gs::{KGnb, KAmf, derive_nh};
+///
+/// // NH from KAMF and KgNB (TS 33.501 Annex A.10): FC 0x6f, and KgNB as P0
+/// let (k_amf, k_gnb) = (KAmf::new(&[0x11; 32]), KGnb::new(&[0x22; 32]));
+/// let nh = kdf(k_amf.as_octets(), 0x6f, &[k_gnb.as_octets()])?;
+/// assert_eq!(*nh, *derive_nh(&k_amf, &k_gnb).as_octets());
+/// # Ok::<(), oxirush_security::SecurityError>(())
+/// ```
+pub fn kdf(key: &[u8], fc: u8, parameters: &[&[u8]]) -> Result<Zeroizing<[u8; 32]>, SecurityError> {
+    wipe::derivation(|| {
+        for parameter in parameters {
+            checked_parameter(parameter)?;
+        }
+        Ok(Zeroizing::new(derive(key, fc, parameters)))
+    })
 }
 
 pub(crate) fn checked_parameter(parameter: &[u8]) -> Result<&[u8], SecurityError> {
@@ -144,32 +146,27 @@ mod tests {
     /// two-octet length of its P.
     #[test]
     fn s_is_the_fc_then_each_parameter_and_its_length() {
+        let key = [0x4b; 32];
+        let of = |s: &[u8]| crate::common::sha256::hmac_sha256(&key, s);
+        let parameters: [&[u8]; 3] = [b"ab", &[], &[0xff; 3]];
         assert_eq!(
-            build_s(0x6a, &[b"ab", &[], &[0xff; 3]]),
-            Ok(vec![
+            *kdf(&key, 0x6a, &parameters).unwrap(),
+            of(&[
                 0x6a, b'a', b'b', 0x00, 0x02, 0x00, 0x00, 0xff, 0xff, 0xff, 0x00, 0x03
             ])
         );
-        assert_eq!(build_s(0x10, &[]), Ok(vec![0x10]));
-    }
-
-    /// The derivations give the hasher FC and the parameters part after
-    /// part: the key is that of the S that `build_s` lays out.
-    #[test]
-    fn a_key_is_derived_from_s_without_s_in_memory() {
-        let key = [0x4b; 32];
-        let long = vec![0xa5; 300];
-        let sets: [&[&[u8]]; 5] = [
-            &[],
-            &[&[]],
-            &[b"5G:mnc093.mcc208.3gppnetwork.org", &[0x55; 6]],
-            &[&[0x01], &[0x02], &[], &[0x03; 32]],
-            &[&long, &[0xff; 64], &long[..63]],
-        ];
-        for (fc, params) in (0x10..).zip(sets) {
-            let s = build_s(fc, params).unwrap();
-            assert_eq!(derive(&key, fc, params), *kdf(&key, &s), "FC {fc:#x}");
-        }
+        assert_eq!(*kdf(&key, 0x10, &[]).unwrap(), of(&[0x10]));
+        // The length in two octets, of parameters longer than a block
+        let long = [0xa5; 300];
+        let s = [
+            &[0x11][..],
+            &long,
+            &[0x01, 0x2c],
+            &long[..63],
+            &[0x00, 0x3f],
+        ]
+        .concat();
+        assert_eq!(*kdf(&key, 0x11, &[&long, &long[..63]]).unwrap(), of(&s));
     }
 
     /// The key of an algorithm is that of the derivation of its system,
@@ -188,20 +185,20 @@ mod tests {
             *derive_algorithm_key(&root, 0x15, 0x01, 3),
             *crate::nas_eps::derive_knas_enc(&kasme, Algorithm::Zuc).as_octets()
         );
-        let s = build_s(0x69, &[&[0x01], &[0x0f]]).unwrap();
+        let full = kdf(&root, 0x69, &[&[0x01], &[0x0f]]).unwrap();
         assert_eq!(
             *derive_algorithm_key(&root, 0x69, 0x01, 0x0f),
-            *extract_128(&kdf(&root, &s))
+            *extract_128(&full)
         );
     }
 
     #[test]
     fn a_parameter_longer_than_its_length_field_is_refused() {
         let longest = vec![0; 65535];
-        assert_eq!(build_s(0x6a, &[&longest]).unwrap().len(), 1 + 65535 + 2);
+        assert!(kdf(&[], 0x6a, &[&longest]).is_ok());
         let too_long = vec![0; 65536];
         assert_eq!(
-            build_s(0x6a, &[&[1], &too_long]),
+            kdf(&[], 0x6a, &[&[1], &too_long]),
             Err(SecurityError::InputTooLong {
                 maximum: 65535,
                 got: 65536

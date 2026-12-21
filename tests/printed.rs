@@ -185,7 +185,7 @@ fn a_key_is_not_printed() {
 #[test]
 fn a_key_of_the_module_kdf_is_not_printed() {
     use oxirush_security::kdf;
-    let full = kdf::kdf(&[0x5a; 32], b"S");
+    let full = kdf::kdf(&[0x5a; 32], 0x10, &[b"P0"]).unwrap();
     for (printed, octets) in [
         (format!("{full:?}"), &full[..]),
         (format!("{:?}", kdf::extract_128(&full)), &full[16..]),
