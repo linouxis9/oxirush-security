@@ -26,8 +26,10 @@ use oxirush_utils::identity::Algorithm;
 
 /// Computes the MAC of an EPS NAS message.
 ///
-/// `message` is the sequence number octet, then the NAS message. If the message
-/// is ciphered, cipher it first.
+/// - `count` is the NAS COUNT of the message, for its direction. See
+///   [`NasCount`].
+/// - `message` is the sequence number octet, then the NAS message. If the message
+///   is ciphered, cipher it first.
 ///
 /// If you keep the key between messages, use an
 /// [`IntegrityContext`](crate::IntegrityContext).
@@ -69,6 +71,8 @@ pub fn nas_mac(
 
 /// Ciphers or deciphers an EPS NAS message in place.
 ///
+/// `count` is the same as for the MAC of the message. See [`nas_mac`].
+///
 /// If you keep the key between messages, use a
 /// [`CipheringContext`](crate::CipheringContext).
 ///
@@ -100,8 +104,8 @@ pub fn nas_cipher(
     nea_cipher(key, count.get(), Bearer::ZERO, direction, data, algorithm);
 }
 
-/// Computes UL_NAS_MAC and XDL_NAS_MAC of an RRC connection re-establishment,
-/// in this order (TS 33.401 §7.4.4).
+/// Computes UL_NAS_MAC and XDL_NAS_MAC, in this order, of an RRC connection
+/// re-establishment with Control Plane CIoT EPS optimisation (TS 33.401 §7.4.4).
 ///
 /// - `target_cell_id` is the 28-bit E-UTRAN Cell Identifier.
 /// - The NAS COUNT is that of the next uplink message. The UE must then
@@ -143,6 +147,7 @@ pub fn re_establishment_nas_mac(
 
 /// Computes the short MAC of a SERVICE REQUEST (TS 24.301 §9.9.3.28).
 ///
+/// - `count` is the uplink NAS COUNT of the message.
 /// - `first_octet` is the first octet of the message: 0xC7 when you send one. A
 ///   received one can also be 0xD7, 0xE7 or 0xF7.
 /// - `ksi_and_sequence_number` is the second octet: the KSI in the high 3 bits,

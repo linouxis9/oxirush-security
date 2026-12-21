@@ -235,7 +235,7 @@ impl NasCount {
     ///
     /// | `bits` | Message |
     /// |--------|---------|
-    /// | 5 | An EPS SERVICE REQUEST |
+    /// | 5 | An EPS SERVICE REQUEST, or an RRC connection re-establishment with Control Plane CIoT |
     /// | 4 | A handover from E-UTRAN to UTRAN or GERAN, or SRVCC from 5GS |
     /// | 8 | A handover from 5GS to EPS |
     ///
@@ -337,8 +337,8 @@ impl From<NasCount> for u32 {
 pub enum AccessKeyCount {
     /// The uplink NAS COUNT of the message that started the derivation.
     Nas(NasCount),
-    /// 2^32 - 1: an N2 handover with a new KAMF, or a handover between EPS and
-    /// 5GS.
+    /// 2^32 - 1, which no message has: for an N2 handover with a new KAMF, a
+    /// handover between EPS and 5GS, or a handover from UTRAN or GERAN to EPS.
     Handover,
 }
 

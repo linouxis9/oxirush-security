@@ -399,6 +399,9 @@ fn deconcealed(suci: &Suci, plaintext: &[u8]) -> Option<Supi> {
 /// `key` is the private key for the scheme and the key identifier of the SUCI.
 /// The null scheme ignores it.
 ///
+/// The MAC tag is compared in constant time, and nothing is decrypted if it is
+/// wrong.
+///
 /// Pass [`Supi::identity`] of the result to
 /// [`derive_kamf`](crate::nas_5gs::derive_kamf).
 ///

@@ -143,8 +143,10 @@ pub struct Keys {
 impl Keys {
     /// Derives the keys for the peer `identity`.
     ///
-    /// `identity` is the text of the EAP-Response/Identity or of AT_IDENTITY.
-    /// In 5GS it is the SUPI.
+    /// In 5GS, `identity` is the SUPI without `imsi-` or `nai-`, as in
+    /// [`derive_kamf`](crate::nas_5gs::derive_kamf). It is never the SUCI (TS
+    /// 33.501 Annex F.3). Elsewhere it is the text of the EAP-Response/Identity or
+    /// of AT_IDENTITY.
     pub fn derive(ck_prime: &CkPrime, ik_prime: &IkPrime, identity: &[u8]) -> Self {
         wipe::derivation(|| {
             let mut key = Zeroizing::new([0; 32]);

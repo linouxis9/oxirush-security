@@ -6,7 +6,7 @@
 
 - `nas_5gs::EphemeralPrivateKey` and `Protection::EciesWithEphemeral`: conceal a SUCI with
   a key that you choose, for a test with a known result.
-- `EphemeralPrivateKey::shared_secret()`: the shared secret with a home network key.
+- `EphemeralPrivateKey::shared_secret()`: the `SharedSecret` with a home network key.
 - `wiped()`: clears the stack and the registers after code of your own that moves keys.
 
 ### Changed
@@ -68,11 +68,14 @@
 | `nea_cipher(&key, count, bearer, direction, data, algorithm)` | `CipheringContext::new(&key, algorithm).cipher(count, bearer, direction, data)` |
 | `nia_mac(&key, count, bearer, direction, message, algorithm)` | `IntegrityContext::new(&key, algorithm).mac(count, bearer, direction, message)` |
 | `nas_5gs::cipher_job(key, count, access, direction, data, algorithm)` | `batch::CipherJob::new(key, count.get(), access.into(), direction, data, algorithm)` |
+| `nea_cipher_bits(&key, count, bearer, direction, data, bits, algorithm)`, `nia_mac_bits` | `CipheringContext::new(&key, algorithm).cipher_bits(count, bearer, direction, data, bits)`, `IntegrityContext::mac_bits` |
+| `nas_5gs::mac_job(..)`, `nas_eps::mac_job(..)` | `batch::MacJob::new(key, count.get(), bearer, direction, message, algorithm)` |
 | `nea_cipher_batch(&mut jobs)`, `nia_mac_batch` | `batch::cipher(&mut jobs)`, `batch::mac` |
 | `milenage::authentication_vector_batch`, `check_autn_batch` | `batch::authentication_vectors`, `batch::check_autn` |
 | `select_integrity_algo(capability)` | `select_integrity_algorithm(capability, DEFAULT_INTEGRITY_PREFERENCE)` |
 | `select_integrity_algo_with_preference(capability, &order)` | `select_integrity_algorithm(capability, &order)` |
 | `service_request_short_mac(key, count, direction, octet, algorithm)` | `service_request_short_mac(key, count, direction, 0xc7, octet, algorithm)?` |
+| `service_request_short_mac_with_header(key, count, direction, first_octet, octet, algorithm)` | `service_request_short_mac(key, count, direction, first_octet, octet, algorithm)?` |
 | `Snow3G::from_bytes(&key, &iv)`, `Snow3G::new(&words, &iv_words)` | `Snow3G::new(&key, &iv)` |
 | `derive_kamf(&kseaf, &supi, &abba)` | `derive_kamf(&kseaf, supi.identity(), &abba)` |
 | `Suci::conceal_imsi(..)`, `Suci::conceal_nai(..)` | `nas_5gs::conceal_imsi(..)`, `nas_5gs::conceal_nai(..)` |
@@ -88,11 +91,10 @@
 
 ### Added
 
+- `milenage`: MILENAGE, and the authentication vector, the AUTN and the AUTS of a
+  subscriber.
 - Keyed contexts and batches.
 - Vector code for SNOW 3G, ZUC and AES on x86-64 and AArch64.
-- SUCI of Profile A and Profile B, also in the NAI format.
-- The keys of a move between 4G and 5G, HASH_MME, and the other derivations of TS 33.501
-  and TS 33.401 Annex A.
 
 ### Changed
 

@@ -40,11 +40,12 @@ use zeroize::Zeroizing;
 /// An integrity key with its algorithm.
 ///
 /// Make one for each security context, and use it for every message in both
-/// directions. With AES it saves the key expansion of each message. With SNOW
-/// 3G and ZUC it saves nothing.
+/// directions. With SNOW 3G and ZUC it saves nothing. With AES it saves the
+/// CMAC subkeys, and on a processor with the AES instructions also the key
+/// expansion.
 ///
-/// A context has about 240 octets, against 16 for a key. It is wiped when it is
-/// dropped.
+/// On x86-64 a context has 240 octets, against 16 for a key. It is wiped when
+/// it is dropped.
 ///
 /// # Examples
 ///
@@ -242,11 +243,11 @@ impl fmt::Debug for IntegrityContext {
 /// A ciphering key with its algorithm.
 ///
 /// Make one for each security context, and use it for every message in both
-/// directions. With AES it saves the key expansion of each message. With SNOW
-/// 3G and ZUC it saves nothing.
+/// directions. With AES, on a processor with the AES instructions, it saves the
+/// key expansion of each message. Otherwise it saves nothing.
 ///
-/// A context has about 208 octets, against 16 for a key. It is wiped when it is
-/// dropped.
+/// On x86-64 a context has 208 octets, against 16 for a key. It is wiped when
+/// it is dropped.
 ///
 /// # Examples
 ///

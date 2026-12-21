@@ -72,47 +72,71 @@
 //! | Use | For |
 //! |-----|-----|
 //! | `nas_cipher`, `nas_mac` | One message |
-//! | [`CipheringContext`], [`IntegrityContext`] | Several messages with one key: AES prepares the key once |
+//! | [`CipheringContext`], [`IntegrityContext`] | Several messages with one key: with the AES instructions, the key is prepared once |
 //! | [`batch::cipher`], [`batch::mac`] | Messages of many UEs at the same time |
 //!
-//! The caller keeps the NAS COUNT and never uses one twice with the same key.
-//! See [`NasCount`].
+//! The caller keeps the NAS COUNTs, and never uses one twice with the same key
+//! in the same direction. See [`NasCount`].
+//!
+//! No public function panics on its arguments. You can pass octets from a peer.
 //!
 //! # Secrets
 //!
 //! Keys and responses are wiped when they are dropped, and `{:?}` hides their
 //! octets.
 //!
-//! On x86-64 and AArch64, each operation with a key also clears the stack and
-//! the registers that it used. On other targets it clears the stack only.
+//! On x86-64 and AArch64, each operation that computes with a key also clears
+//! the stack and the registers that it used. On other targets it clears the
+//! stack only.
 //!
 //! Some copies can remain:
 //!
-//! - A key that you move leaves its octets at the old address. Create a key
-//!   where it stays and pass references, or use [`wiped`].
+//! - A key or a context that you move leaves its octets at the old address.
+//!   Create it where it stays and pass references, or use [`wiped`].
+//! - `new`, `from_slice` and `clone` of a key copy its octets and clear nothing,
+//!   and so does `clone` of a context. Call them inside [`wiped`] if the stack
+//!   matters.
+//! - The crate clears a fixed depth of the stack, at least twice what was
+//!   measured. Another processor, compiler or dependency can use more.
 //! - An unoptimized build uses more stack than the crate clears, unless debug
-//!   assertions are on.
+//!   assertions are on. It also leaves the word that `next_word` returns.
 //! - The system can write memory to swap or to a core dump.
 //!
-//! The algorithms have no branch and no memory access that depends on a secret.
-//! This was checked in the code, not with time measurements. Compare a MAC or a
-//! response with [`constant_time_eq`] or with the `accepts` method of its type.
+//! # Timing
 //!
-//! Clearing costs about 0.1 µs for each call. To turn it off for a whole
-//! program, build with `RUSTFLAGS="--cfg oxirush_security_unwiped"`. Keys are
-//! still wiped.
+//! The NAS algorithms and MILENAGE have no branch and no memory access that
+//! depends on a secret. This was checked in the code, not with time
+//! measurements. The key derivations use the crate `sha2`, and SUCI uses
+//! `x25519-dalek` and `p256`: their code was not checked.
+//!
+//! The code without vector instructions shifts and multiplies secret values. On
+//! a small processor, this may not take constant time.
+//!
+//! Compare a MAC or a response with [`constant_time_eq`] or with the `accepts`
+//! method of its type.
 //!
 //! # Stack
 //!
-//! In a release build, a call needs up to 8 KiB of stack, a SUCI 12 KiB and a
-//! batch 18 KiB. With debug assertions, every call needs 48 KiB.
+//! | Call | Release build |
+//! |------|--------------:|
+//! | One message, a derivation, MILENAGE | 9 KiB |
+//! | SUCI | 14 KiB |
+//! | A batch | 19 KiB |
+//!
+//! With debug assertions, any call needs up to 53 KiB. These figures are from
+//! Rust 1.98.1 on an AMD Ryzen 7 5800X3D (x86-64), rounded up. Leave room for
+//! your own frames.
+//!
+//! Most of it is the clearing, which costs about 0.1 µs for each call. To turn
+//! the clearing off for a whole program, build with
+//! `RUSTFLAGS="--cfg oxirush_security_unwiped"`. Keys are still wiped.
 //!
 //! # Features
 //!
 //! | Feature | Adds | Needs |
 //! |---------|------|-------|
 //! | none | Everything that is not below | `no_std`, no allocator |
-//! | `std` (default) | CPU detection on AArch64 systems other than Linux, Android and Apple's | The standard library |
+//! | `std` (default) | CPU detection on AArch64 systems other than Linux, Android and Apple's; `alloc` | The standard library |
 //! | `alloc` | Functions that return a `Vec` or a `String` | An allocator |
 //! | `suci` | [`nas_5gs::conceal_imsi`], [`nas_5gs::conceal_nai`] and [`nas_5gs::deconceal`] | `alloc`, and random numbers from `getrandom` |
 //! | `batch` | The module [`batch`] | Nothing |
@@ -121,7 +145,8 @@
 //! The crate uses vector and AES instructions if the processor has them.
 //! Without an operating system it cannot detect them: enable them in the build,
 //! for example with `-C target-feature=+ssse3,+sse4.1,+aes,+pclmulqdq` or
-//! `+neon,+aes`. [`implementation`] returns what is in use.
+//! `+neon,+aes`. Add `+avx2` for eight messages side by side in a batch.
+//! [`implementation`] returns what is in use.
 //!
 //! # Limits
 //!
@@ -232,8 +257,11 @@ pub use common::zuc::Zuc;
 /// registers.
 ///
 /// Use it when you move a key, for example to the heap. A move leaves the
-/// octets of the key at the old address. On targets other than x86-64 and
-/// AArch64, the registers are not cleared.
+/// octets of the key at the old address.
+///
+/// - On targets other than x86-64 and AArch64, it does not clear the registers.
+/// - With debug assertions it clears 48 KiB, and needs that much stack.
+/// - With `--cfg oxirush_security_unwiped` it clears nothing.
 ///
 /// # Examples
 ///

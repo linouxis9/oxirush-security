@@ -63,8 +63,10 @@ impl From<NasConnection> for Bearer {
 
 /// Computes the MAC of a 5GS NAS message.
 ///
-/// `message` is the sequence number octet, then the NAS message. If the message
-/// is ciphered, cipher it first.
+/// - `count` is the NAS COUNT of the message, for its direction and its access.
+///   See [`NasCount`].
+/// - `message` is the sequence number octet, then the NAS message. If the message
+///   is ciphered, cipher it first.
 ///
 /// If you keep the key between messages, use an
 /// [`IntegrityContext`](crate::IntegrityContext).
@@ -104,6 +106,8 @@ pub fn nas_mac(
 }
 
 /// Ciphers or deciphers a 5GS NAS message in place.
+///
+/// `count` is the same as for the MAC of the message. See [`nas_mac`].
 ///
 /// If you keep the key between messages, use a
 /// [`CipheringContext`](crate::CipheringContext).
@@ -147,8 +151,8 @@ pub fn nas_cipher(
 
 /// Computes the MAC of the NAS container of a handover.
 ///
-/// It is for an N2 handover with a new KAMF, and for a handover from EPS (TS
-/// 33.501 §6.9.2.3.3, §8.4.2).
+/// It is for an N2 handover that changes the NAS security context, and for a
+/// handover from EPS (TS 33.501 §6.9.2.3.3, §8.4.2).
 ///
 /// `message` is the part of the container after its MAC:
 ///
@@ -157,7 +161,8 @@ pub fn nas_cipher(
 /// - S1 mode to N1 mode: the algorithms, the octet with the NCC and the ngKSI,
 ///   two spare octets.
 ///
-/// This MAC uses a fixed COUNT, so the NAS COUNTs of the context do not change.
+/// The COUNT of this MAC is always 2^32 - 1. The AMF still increments the
+/// downlink NAS COUNT after it creates the container.
 pub fn nas_container_mac(key: &KNasInt, message: &[u8], algorithm: Algorithm) -> u32 {
     nia_mac(
         key,

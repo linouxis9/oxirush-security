@@ -59,7 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | CK, IK | The first two keys that the authentication gives |
 | KAMF, KASME | The key of the AMF or the MME. The NAS keys are derived from it |
 | NAS COUNT | The counter of the messages in one direction. A message carries its low 8 bits, the sequence number |
-| MAC | The 32 bits that prove that a message was not changed |
+| MAC | The octets that prove that a message was not changed: 32 bits for a NAS message, 64 in an AUTN or an AUTS |
 | NEA, NIA; EEA, EIA | The ciphering and integrity algorithms, in 5G and in 4G. Number 1 is SNOW 3G, 2 is AES and 3 is ZUC |
 | SUPI, SUCI | The permanent identity of a subscriber, and its concealed form |
 
@@ -74,14 +74,14 @@ hex = "0.4" # only for the examples of this page
 | Feature | Adds | Needs |
 |---------|------|-------|
 | none | Everything that is not below | Nothing: `no_std`, no allocator |
-| `std` (default) | CPU detection on AArch64 systems other than Linux, Android and Apple's | The standard library |
+| `std` (default) | CPU detection on AArch64 systems other than Linux, Android and Apple's; `alloc` | The standard library |
 | `alloc` | Functions that return a `Vec` or a `String` | An allocator |
 | `suci` | SUCI, concealed and read back | `alloc`, and random numbers from `getrandom` |
 | `batch` | Many messages or subscribers in one call | Nothing |
 | `idna` | Checks of internationalized realms and usernames in a SUPI | `suci` |
 
 For `no_std`, add `default-features = false`. The minimum supported Rust version is
-1.88. If Cargo picks `aes` 0.9.3, which needs Rust 1.89, run
+1.88. If Cargo picks `aes` 0.9.3 or later, which needs Rust 1.89, run
 `cargo update -p aes --precise 0.9.2`.
 
 ## Check and decipher a NAS message
@@ -127,7 +127,8 @@ security header of the message.
 
 ## Protect several messages of one UE
 
-A context keeps the key and what AES computes from it. It serves both directions.
+A context keeps the key and what AES computes from it. This saves time on a processor
+with the AES instructions. A context serves both directions.
 
 ```rust
 use oxirush_security::identity::Algorithm;
@@ -242,9 +243,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "9d63b519775a92ca861ca6a50d848fa8ebf160ea7b73735a85b33737e73c55b4",
     );
 
-    // UE: the USIM checks the MAC of AUTN. The ME judges the SQN and the
-    // separation bit of the AMF, then sends RES*, which the AUSF compares with
-    // XRES* in constant time
+    // UE: check the MAC of AUTN. Then the USIM judges the SQN, and the ME checks
+    // the separation bit of the AMF. The ME sends RES*, which the AUSF compares
+    // with XRES* in constant time
     let response = subscriber.check_autn(&rand, vector.autn())?;
     assert_eq!(response.sqn().get(), 0xff9b_b4d0_b607);
     assert!(response.amf().separation_bit());
@@ -367,7 +368,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // KNG-RAN* of a target cell, from its PCI and its downlink ARFCN: from the
-    // current KgNB, or from an NH that the target has not used
+    // current KgNB, or from the NH if the NCC increases
     let (pci, arfcn_dl) = (501, 632_628);
     let horizontal = derive_kng_ran_star(&k_gnb, pci, arfcn_dl)?;
     let vertical = derive_kng_ran_star(&nh_2, pci, arfcn_dl)?;
@@ -414,7 +415,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let suci = conceal_imsi(Plmn::new("274", "012")?, "001002086", routing, protection)?;
     let octets = suci.to_nas_octets()?;
 
-    // Home network: read the SUCI, and pick the private key by its identifier
+    // Home network: read the SUCI, and pick the private key by the scheme and the
+    // key identifier
     let (received, _) = Suci::from_nas_octets_tolerant(&octets)?;
     assert_eq!(received.home_network_public_key_identifier(), 27);
     let supi = deconceal(&received, Some(&private))?;
@@ -587,10 +589,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Secrets
 
 Keys are wiped when they are dropped, and `{:?}` hides them. On x86-64 and AArch64, each
-call also clears the stack and the registers that it used.
+operation that computes with a key also clears the stack and the registers that it used.
 
-A key that you move leaves a copy at its old address. Create a key where it stays, and
-pass references.
+A key that you move or clone can leave a copy on the stack. Create a key where it stays,
+and pass references.
 
 The [documentation](https://docs.rs/oxirush-security) says what can remain in memory and
 how to turn the clearing off.

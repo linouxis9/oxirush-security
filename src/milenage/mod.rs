@@ -51,7 +51,8 @@
 //! let (sqn, amf) = (Sqn::try_from(0x2a)?, Amf::new(&[0x80, 0x00]));
 //! let vector = subscriber.authentication_vector(&rand, &sqn, &amf);
 //!
-//! // UE: the USIM checks the MAC of AUTN, and gives SQN for the ME to judge
+//! // UE: check the MAC of AUTN. Then the USIM judges the SQN, and the ME checks
+//! // the separation bit of the AMF
 //! let response = subscriber.check_autn(vector.rand(), vector.autn())?;
 //! assert_eq!(response.sqn().get(), 0x2a);
 //! assert!(response.amf().separation_bit());
@@ -67,8 +68,8 @@
 //! # Secrets
 //!
 //! K, OP, OPc, AK, AK\*, RES and XRES are wiped when they are dropped, and
-//! `{:?}` hides their octets. SQN, AMF, MAC-A, MAC-S and AUTS are not secret,
-//! and `{:?}` prints them.
+//! `{:?}` hides their octets. SQN, AMF, MAC-A, MAC-S and AUTS are not keys, and
+//! `{:?}` prints them.
 
 mod aka;
 #[cfg(feature = "batch")]

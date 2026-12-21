@@ -85,8 +85,11 @@ pub fn derive_kasme(ck: &Ck, ik: &Ik, serving_network: Plmn, autn: &Autn) -> KAs
 
 /// Derives KeNB from KASME (TS 33.401 Annex A.3).
 ///
-/// `ul_nas_count` is the uplink [`NasCount`] of the message that led to the
-/// derivation. Use [`AccessKeyCount::Handover`] for a handover from 5GS.
+/// `ul_nas_count` is the uplink [`NasCount`] of the last SECURITY MODE COMPLETE,
+/// if one came since the UE left idle mode. Otherwise it is that of the ATTACH
+/// REQUEST, SERVICE REQUEST or TRACKING AREA UPDATE REQUEST (TS 33.401
+/// §7.2.6.2, §7.2.7). For a handover from 5GS, UTRAN or GERAN, use
+/// [`AccessKeyCount::Handover`].
 ///
 /// # Examples
 ///
@@ -94,8 +97,8 @@ pub fn derive_kasme(ck: &Ck, ik: &Ik, serving_network: Plmn, autn: &Autn) -> KAs
 /// use oxirush_security::NasCount;
 /// use oxirush_security::nas_eps::{KAsme, derive_kenb};
 ///
-/// // The KASME of the example of `derive_kasme`, and the uplink NAS COUNT
-/// // of the ATTACH REQUEST that set the context up
+/// // The KASME of the example of `derive_kasme`, and the uplink NAS COUNT of the
+/// // SECURITY MODE COMPLETE that took the context into use
 /// let kasme = "ba595c5419be71add1212bc8e1bd843afd26e58c0ad8d54f144686b5f55cda77";
 /// let kasme = KAsme::from_slice(&hex::decode(kasme).unwrap()).unwrap();
 /// let kenb = derive_kenb(&kasme, NasCount::ZERO);
@@ -214,6 +217,10 @@ pub fn derive_kup_int(kenb: &KEnb, algorithm: Algorithm) -> KUpInt {
 
 /// Derives CK' and IK' from KASME, for a handover to UTRAN or GERAN (TS 33.401
 /// Annex A.8).
+///
+/// `dl_nas_count` is the downlink NAS COUNT that the MME would use next. The MME
+/// must then increment it, and sends its 4 low bits to the UE (§9.2.1). The UE
+/// reads the COUNT with [`NasCount::estimate_from_low_bits`].
 pub fn derive_ck_ik_handover(kasme: &KAsme, dl_nas_count: NasCount) -> (CkPrime, IkPrime) {
     wipe::derivation(|| {
         let count = dl_nas_count.get().to_be_bytes();
@@ -223,6 +230,9 @@ pub fn derive_ck_ik_handover(kasme: &KAsme, dl_nas_count: NasCount) -> (CkPrime,
 }
 
 /// Derives the NAS token of a move to UTRAN or GERAN (TS 33.401 Annex A.9).
+///
+/// `ul_nas_count` is the uplink NAS COUNT that the UE would use for its next
+/// message. The UE must then increment it (§9.1.1).
 ///
 /// Send the octets of [`NasToken::transmitted`].
 pub fn derive_nas_token(kasme: &KAsme, ul_nas_count: NasCount) -> NasToken {
@@ -234,6 +244,9 @@ pub fn derive_nas_token(kasme: &KAsme, ul_nas_count: NasCount) -> NasToken {
 
 /// Derives K'ASME from CK and IK, for a handover from UTRAN or GERAN (TS 33.401
 /// Annex A.10).
+///
+/// `nonce_mme` is the nonce of the MME, its first octet in the high 8 bits.
+/// Derive KeNB from the result with [`AccessKeyCount::Handover`].
 pub fn derive_kasme_handover(ck: &Ck, ik: &Ik, nonce_mme: u32) -> KAsme {
     wipe::derivation(|| {
         let nonce = nonce_mme.to_be_bytes();
@@ -243,6 +256,8 @@ pub fn derive_kasme_handover(ck: &Ck, ik: &Ik, nonce_mme: u32) -> KAsme {
 
 /// Derives K'ASME from CK and IK, for idle mobility from UTRAN or GERAN (TS
 /// 33.401 Annex A.11).
+///
+/// The first octet of each nonce is in its high 8 bits.
 pub fn derive_kasme_idle_mobility(ck: &Ck, ik: &Ik, nonce_ue: u32, nonce_mme: u32) -> KAsme {
     wipe::derivation(|| {
         let parameters: [&[u8]; 2] = [&nonce_ue.to_be_bytes(), &nonce_mme.to_be_bytes()];
@@ -252,8 +267,10 @@ pub fn derive_kasme_idle_mobility(ck: &Ck, ik: &Ik, nonce_ue: u32, nonce_mme: u3
 
 /// Derives CKSRVCC and IKSRVCC from KASME (TS 33.401 Annex A.12).
 ///
-/// For SRVCC from 5GS, use the key of
-/// [`nas_5gs::derive_kasme_srvcc`](crate::nas_5gs::derive_kasme_srvcc).
+/// - From EPS, `dl_nas_count` is as in [`derive_ck_ik_handover`] (§14.1).
+/// - From 5GS, `kasme` is the key of
+///   [`nas_5gs::derive_kasme_srvcc`](crate::nas_5gs::derive_kasme_srvcc), and
+///   `dl_nas_count` is [`NasCount::ZERO`] (TS 33.501 §J.1.2).
 pub fn derive_ck_ik_srvcc(kasme: &KAsme, dl_nas_count: NasCount) -> (CkSrvcc, IkSrvcc) {
     wipe::derivation(|| {
         let count = dl_nas_count.get().to_be_bytes();
@@ -264,6 +281,9 @@ pub fn derive_ck_ik_srvcc(kasme: &KAsme, dl_nas_count: NasCount) -> (CkSrvcc, Ik
 
 /// Derives CK' and IK' from KASME, for idle mobility to UTRAN or GERAN (TS
 /// 33.401 Annex A.13).
+///
+/// `ul_nas_count` is that of the NAS token of the UE (§9.1.1). See
+/// [`derive_nas_token`].
 pub fn derive_ck_ik_idle_mobility(kasme: &KAsme, ul_nas_count: NasCount) -> (CkPrime, IkPrime) {
     wipe::derivation(|| {
         let count = ul_nas_count.get().to_be_bytes();
@@ -274,6 +294,10 @@ pub fn derive_ck_ik_idle_mobility(kasme: &KAsme, ul_nas_count: NasCount) -> (CkP
 
 /// Derives S-KeNB, which becomes the KeNB of a secondary eNB (TS 33.401 Annex
 /// A.15).
+///
+/// `scg_counter` is 0 for the first key of a KeNB. Increment it for each new
+/// one, and replace KeNB before it wraps around: the same counter gives the same
+/// key (§E.2.4). [`derive_skgnb`] uses the same counter.
 pub fn derive_skenb(kenb: &KEnb, scg_counter: u16) -> KEnb {
     wipe::derivation(|| {
         KEnb::new(&derive(
@@ -286,6 +310,8 @@ pub fn derive_skenb(kenb: &KEnb, scg_counter: u16) -> KEnb {
 
 /// Derives S-KgNB, which becomes the KgNB of a secondary gNB (TS 33.401 Annex
 /// A.15).
+///
+/// `scg_counter` is as in [`derive_skenb`], which uses the same counter.
 pub fn derive_skgnb(kenb: &KEnb, scg_counter: u16) -> KGnb {
     wipe::derivation(|| {
         KGnb::new(&derive(
@@ -297,6 +323,10 @@ pub fn derive_skgnb(kenb: &KEnb, scg_counter: u16) -> KGnb {
 }
 
 /// Derives LWIP-PSK, for LTE/WLAN integration (TS 33.401 Annex A.16).
+///
+/// `lwip_counter` is 0 for the first key of a KeNB. Increment it for each new
+/// one, and replace KeNB before it wraps around: the same counter gives the same
+/// key.
 pub fn derive_lwip_psk(kenb: &KEnb, lwip_counter: u16) -> LwipPsk {
     wipe::derivation(|| {
         LwipPsk::new(&derive(
@@ -326,6 +356,10 @@ pub fn derive_kn(mk: &[u8], f_n: &[u8], imsi: &[u8]) -> Result<Kn, SecurityError
 }
 
 /// Derives S-KWT, for LTE/WLAN aggregation (TS 33.401 Annex A.18).
+///
+/// `wt_counter` is 0 for the first key of a KeNB. Increment it for each new one,
+/// and replace KeNB before it wraps around: the same counter gives the same key
+/// (§G.2.4).
 pub fn derive_skwt(kenb: &KEnb, wt_counter: u16) -> SKwt {
     wipe::derivation(|| {
         SKwt::new(&derive(

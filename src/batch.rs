@@ -70,8 +70,8 @@ impl<'a> CipherJob<'a> {
     /// Creates a job for a message of whole octets.
     ///
     /// For a NAS message, `count` is [`NasCount::get`](crate::NasCount::get).
-    /// `bearer` is the [`NasConnection`](crate::nas_5gs::NasConnection) in 5GS,
-    /// and [`Bearer::ZERO`](crate::Bearer::ZERO) in EPS.
+    /// In 5GS, `bearer` is a [`NasConnection`](crate::nas_5gs::NasConnection)
+    /// with `.into()`. In EPS it is [`Bearer::ZERO`](crate::Bearer::ZERO).
     pub fn new(
         key: &'a impl CipheringKey,
         count: u32,
@@ -245,8 +245,8 @@ impl<'a> MacJob<'a> {
     /// Creates a job for a message of whole octets.
     ///
     /// For a NAS message, `count` is [`NasCount::get`](crate::NasCount::get).
-    /// `bearer` is the [`NasConnection`](crate::nas_5gs::NasConnection) in 5GS,
-    /// and [`Bearer::ZERO`](crate::Bearer::ZERO) in EPS.
+    /// In 5GS, `bearer` is a [`NasConnection`](crate::nas_5gs::NasConnection)
+    /// with `.into()`. In EPS it is [`Bearer::ZERO`](crate::Bearer::ZERO).
     pub fn new(
         key: &'a impl IntegrityKey,
         count: u32,

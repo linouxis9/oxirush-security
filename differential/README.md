@@ -1,7 +1,8 @@
 # MILENAGE compared with three other implementations
 
-Each case has a random K, OP, RAND, SQN and AMF. The program computes every value of
-MILENAGE with this crate and with the others, and fails if one differs.
+Each case has a random K, OP, RAND, SQN, AMF and SQN of the USIM. The program computes the
+values of MILENAGE with this crate, and those that each other implementation has a
+function for. It fails if one differs.
 
 ## Run
 

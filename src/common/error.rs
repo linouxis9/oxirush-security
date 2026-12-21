@@ -17,7 +17,9 @@
 
 //! The error type of the crate.
 
-/// The error of every function of this crate.
+/// The error of the functions of this crate.
+///
+/// The SUCI functions return [`SuciError`](crate::nas_5gs::SuciError).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SecurityError {
@@ -32,7 +34,10 @@ pub enum SecurityError {
     },
     /// A parameter is not valid. The text says which one.
     InvalidParameter(&'static str),
-    /// A PLMN, SUPI, SUCI, GUTI or another identity is not valid.
+    /// An identity is not valid.
+    ///
+    /// No function returns this. It is for a `?` of your own on an error of
+    /// [`identity`](crate::identity).
     Identity(oxirush_utils::identity::Error),
     /// A parameter of a key derivation is too long for its two-octet length.
     InputTooLong {
@@ -52,6 +57,9 @@ pub enum SecurityError {
         got: u64,
     },
     /// The number is not an algorithm. Only 0 to 3 are.
+    ///
+    /// No function returns this. It is for your own
+    /// `Algorithm::try_from(x).map_err(SecurityError::UnsupportedAlgorithm)`.
     UnsupportedAlgorithm(u8),
     /// The length in bits is longer than the buffer.
     BitLengthExceedsData {
@@ -67,8 +75,8 @@ pub enum SecurityError {
     NasCountExhausted,
     /// The MAC of an AUTN or an AUTS is wrong.
     ///
-    /// A UE answers a wrong AUTN with the cause "MAC failure". A home network
-    /// ignores a wrong AUTS.
+    /// A UE answers a wrong AUTN with the cause "MAC failure". After a wrong
+    /// AUTS, a home network keeps the SQN of the subscriber as it is.
     MacFailure,
 }
 

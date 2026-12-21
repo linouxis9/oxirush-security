@@ -24,11 +24,13 @@ The crate has not had a security audit.
 
 | Subject | What was checked |
 |---------|------------------|
-| Memory | [`leftovers/`](leftovers/README.md) looks for keys on the stack and in the registers after each operation |
-| Timing | The conditional jumps of one release build for x86-64 (Rust 1.98.1) were read. None depends on a secret. No timing was measured |
+| Memory | [`leftovers/`](leftovers/README.md) looks for keys on the stack and in the registers after each operation, on x86-64 |
+| Timing | The conditional jumps of the NAS algorithms, of MILENAGE and of their batches were read, in one release build for x86-64 (Rust 1.98.1). None depends on a secret. No timing was measured |
 
-Two points on timing are open:
+These points on timing are open:
 
+- The key derivations and SUCI were not read. They use the crates `sha2`, `x25519-dalek`
+  and `p256`.
 - The code without vector instructions shifts and multiplies secret values. This takes
   constant time on current x86-64 and AArch64 processors, but maybe not on a small one.
 - Another compiler or another target can add a jump that the read build did not have.

@@ -31,7 +31,8 @@ With `PROFILE=flamegraph`, the profile is `flamegraph.svg` in the same directory
 | 128-EIA2, 128-NIA2 (AES-CMAC) | 0.34 µs | 2.6 µs | 0.52 µs | 3.2 µs | 0.40 µs | 3.6 µs |
 | 128-EIA3, 128-NIA3 (ZUC) | 0.97 µs | 6.6 µs | 2.9 µs | 24.7 µs | 2.0 µs | 70.2 µs |
 
-"Scalar code" is what a processor without vector and AES instructions runs. Measure it with:
+"Scalar code" is what a processor without the vector instructions of this crate runs. The
+`aes` crate still finds the AES instructions here. Measure it with:
 
 ```sh
 RUSTFLAGS="--cfg oxirush_security_hooks" FORM=scalar cargo bench --bench algorithms
@@ -61,7 +62,7 @@ SNOW 3G and ZUC compute nothing ahead, so a context saves no time.
 ## The clearing of the stack and the registers
 
 Each call clears what it used. This costs about 0.1 µs, whatever the length of the message.
-A batch pays it once. For 64 octets, in nanoseconds:
+A batch pays 0.1 to 0.4 µs for each algorithm in it. For 64 octets, in nanoseconds:
 
 | | Without | With |
 |---|---|---|

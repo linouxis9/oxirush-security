@@ -89,8 +89,8 @@ pub(crate) fn algorithm_key(key: &[u8; 32], fc: u8, algo_type: u8, algo_id: u8) 
     algorithm_key
 }
 
-/// Derives the key of an algorithm from its numbers (TS 33.501 Annex A.8 and
-/// A.9, TS 33.401 Annex A.7).
+/// Derives the key of an algorithm from its numbers (TS 33.501 Annex A.8, TS
+/// 33.401 Annex A.7).
 ///
 /// The typed functions, such as
 /// [`nas_5gs::derive_knas_int`](crate::nas_5gs::derive_knas_int), take the four

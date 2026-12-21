@@ -316,8 +316,11 @@ pub fn derive_kgnb(kamf: &KAmf, ul_nas_count: impl Into<AccessKeyCount>) -> KGnb
 
 /// Derives KN3IWF from KAMF, for non-3GPP access (TS 33.501 Annex A.9).
 ///
-/// KWAGF, KTNGF and KTWIF are derived in the same way. `ul_nas_count` is the
-/// uplink NAS COUNT of the non-3GPP access.
+/// KWAGF, KTNGF and KTWIF are derived in the same way.
+///
+/// `ul_nas_count` is the uplink [`NasCount`] of the last SECURITY MODE COMPLETE
+/// on the non-3GPP access. For KTWIF, and for the KWAGF of an AUN3 device, it is
+/// [`NasCount::ZERO`].
 pub fn derive_kn3iwf(kamf: &KAmf, ul_nas_count: NasCount) -> KN3iwf {
     wipe::derivation(|| {
         let count = ul_nas_count.get().to_be_bytes();
@@ -458,8 +461,9 @@ pub fn derive_nh(kamf: &KAmf, sync_input: &impl AccessKey) -> Nh {
 
 /// Derives KASME' from KAMF, for idle mobility to EPS (TS 33.501 Annex A.14.1).
 ///
-/// `ul_nas_count` is the uplink NAS COUNT of the 5GS message that started the
-/// move.
+/// `ul_nas_count` is the uplink 5GS NAS COUNT of the TRACKING AREA UPDATE REQUEST
+/// or ATTACH REQUEST, which the UE protects with its 5GS context (§8.6.1). The
+/// EPS NAS COUNTs continue those of 5GS.
 pub fn derive_mapped_kasme_idle(kamf: &KAmf, ul_nas_count: NasCount) -> KAsme {
     wipe::derivation(|| {
         let count = ul_nas_count.get().to_be_bytes();
@@ -469,7 +473,10 @@ pub fn derive_mapped_kasme_idle(kamf: &KAmf, ul_nas_count: NasCount) -> KAsme {
 
 /// Derives KASME' from KAMF, for a handover to EPS (TS 33.501 Annex A.14.2).
 ///
-/// `dl_nas_count` is the downlink NAS COUNT of 5GS.
+/// `dl_nas_count` is the downlink 5GS NAS COUNT that the AMF would use next. The
+/// AMF must then increment it, and sends its 8 low bits to the UE (§8.3.2). The
+/// UE reads the COUNT with [`NasCount::estimate_from_low_bits`]. The EPS NAS
+/// COUNTs continue those of 5GS (§8.6.1).
 pub fn derive_mapped_kasme_handover(kamf: &KAmf, dl_nas_count: NasCount) -> KAsme {
     wipe::derivation(|| {
         let count = dl_nas_count.get().to_be_bytes();
@@ -507,6 +514,15 @@ pub enum KamfMobilityDirection {
 }
 
 /// Derives KAMF', the new KAMF of a move between AMFs (TS 33.501 Annex A.13).
+///
+/// `nas_count` is that of the 3GPP access:
+///
+/// | `direction` | `nas_count` |
+/// |-------------|-------------|
+/// | [`IdleMobility`](KamfMobilityDirection::IdleMobility) | The uplink NAS COUNT of the REGISTRATION REQUEST |
+/// | [`Handover`](KamfMobilityDirection::Handover) | The downlink NAS COUNT that the source AMF would use next. The AMF must then increment it (§6.9.2.3.3) |
+///
+/// The NAS COUNTs of the new context start at 0.
 pub fn derive_kamf_prime(
     kamf: &KAmf,
     direction: KamfMobilityDirection,
@@ -539,6 +555,10 @@ pub fn derive_kamf_prime_handover(kamf: &KAmf, dl_nas_count: NasCount) -> KAmf {
 /// Derives KSN, the key of a secondary node (TS 33.501 Annex A.16).
 ///
 /// `kgnb` is the KgNB or Kng-eNB of the master node.
+///
+/// `sn_counter` is 0 for the first KSN of a KgNB. Increment it for each new KSN,
+/// and replace KgNB before it wraps around: the same counter gives the same key
+/// (§6.10.3.1).
 pub fn derive_ksn(kgnb: &KGnb, sn_counter: u16) -> KSn {
     wipe::derivation(|| {
         KSn::new(&derive(
@@ -562,10 +582,14 @@ fn checked_procedure_counter(counter: u16) -> Result<[u8; 2], SecurityError> {
 /// Computes SoR-MAC-IAUSF, which protects a steering of roaming (TS 33.501
 /// Annex A.17).
 ///
-/// `None` leaves the optional parameter out. `Some(&[])` is different: it
-/// includes an empty one.
+/// - `header` is the SoR header (TS 24.501 §9.11.3.51).
+/// - `counter` is 1 for the first MAC of a KAUSF. The AUSF increments it for each
+///   new one (§6.14.2.3).
+/// - `p2` is what follows octet 22 of the SoR transparent container: the list or
+///   the secured packet. `None` leaves this parameter out. `Some(&[])` is
+///   different: it includes an empty one.
 ///
-/// The caller must never use a counter twice.
+/// The UE accepts only a counter above the last one that it accepted.
 ///
 /// # Errors
 ///
@@ -595,7 +619,8 @@ pub fn derive_sor_mac_ausf(
 
 /// Computes SoR-MAC-IUE, the acknowledgement of the UE (TS 33.501 Annex A.18).
 ///
-/// In the home network, the same value is SoR-XMAC-IUE.
+/// `counter` is the one that came with the SoR-MAC-IAUSF. In the home network,
+/// the same value is SoR-XMAC-IUE.
 ///
 /// # Errors
 ///
@@ -611,7 +636,12 @@ pub fn derive_sor_mac_ue(kausf: &KAusf, counter: u16) -> Result<[u8; 16], Securi
 /// Computes UPU-MAC-IAUSF, which protects a UE parameters update (TS 33.501
 /// Annex A.19).
 ///
-/// The caller must never use a counter twice.
+/// - `upu_data` is the UE parameters update list, from octet 23 of the UPU
+///   transparent container (TS 24.501 §9.11.3.53A).
+/// - `counter` is 1 for the first MAC of a KAUSF. The AUSF increments it for each
+///   new one (§6.15.2.2).
+///
+/// The UE accepts only a counter above the last one that it accepted.
 ///
 /// # Errors
 ///
@@ -633,7 +663,8 @@ pub fn derive_upu_mac_ausf(
 
 /// Computes UPU-MAC-IUE, the acknowledgement of the UE (TS 33.501 Annex A.20).
 ///
-/// In the home network, the same value is UPU-XMAC-IUE.
+/// `counter` is the one that came with the UPU-MAC-IAUSF. In the home network,
+/// the same value is UPU-XMAC-IUE.
 ///
 /// # Errors
 ///
@@ -661,7 +692,7 @@ pub enum TnapKeyUsage {
 
 /// Derives KTIPSec, KTNAP or KFT from KTNGF (TS 33.501 Annex A.22).
 ///
-/// [`derive_kn3iwf`] gives KTNGF.
+/// `ktngf` can also be KTWIF, for KTNAP and KFT. [`derive_kn3iwf`] gives both.
 pub fn derive_tnap_usage_key(ktngf: &KN3iwf, usage: TnapKeyUsage) -> KTnap {
     wipe::derivation(|| KTnap::new(&derive(ktngf.as_octets(), 0x84, &[&[usage as u8]])))
 }
@@ -687,7 +718,8 @@ impl IabIpAddress {
 /// Derives KIAB, the key between an IAB donor and an IAB node (TS 33.501 Annex
 /// A.23).
 ///
-/// `kgnb` is the KgNB or the S-KgNB of the IAB node.
+/// `kgnb` is the KgNB or the S-KgNB of the IAB node. If the donor is a secondary
+/// node in 5GS, it is KSN: pass `&KGnb::new(k_sn.as_octets())`.
 pub fn derive_kiab(kgnb: &KGnb, donor: IabIpAddress, node: IabIpAddress) -> KIab {
     wipe::derivation(|| {
         let parameters = [donor.octets(), node.octets()];
@@ -697,9 +729,12 @@ pub fn derive_kiab(kgnb: &KGnb, donor: IabIpAddress, node: IabIpAddress) -> KIab
 
 /// Derives KASME_SRVCC from KAMF, for SRVCC to UTRAN (TS 33.501 Annex A.21).
 ///
-/// `dl_nas_count` is the current downlink NAS COUNT of 5GS. The AMF increments
-/// it after this. Pass the result to
-/// [`nas_eps::derive_ck_ik_srvcc`](crate::nas_eps::derive_ck_ik_srvcc).
+/// `dl_nas_count` is the downlink 5GS NAS COUNT that the AMF would use next. The
+/// AMF must then increment it, and sends its 4 low bits to the UE (§J.1.2).
+///
+/// Pass the result to
+/// [`nas_eps::derive_ck_ik_srvcc`](crate::nas_eps::derive_ck_ik_srvcc), with
+/// [`NasCount::ZERO`].
 pub fn derive_kasme_srvcc(kamf: &KAmf, dl_nas_count: NasCount) -> KAsme {
     wipe::derivation(|| {
         let count = dl_nas_count.get().to_be_bytes();

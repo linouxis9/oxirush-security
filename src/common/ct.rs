@@ -28,8 +28,9 @@ use subtle::ConstantTimeEq;
 /// differ.
 ///
 /// Use it to compare a value derived from a key, such as a MAC or RES\*, with
-/// the one that a peer sent. `==` returns at the first difference, and its time
-/// tells the peer how much of a guess was right.
+/// the one that a peer sent. `==` on octets returns at the first difference,
+/// and its time tells the peer how much of a guess was right. `==` on the keys
+/// and responses of this crate takes constant time.
 ///
 /// Strings of different lengths are unequal, which is found at once.
 ///

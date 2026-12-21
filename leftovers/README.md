@@ -1,7 +1,9 @@
 # What stays in memory after an operation
 
-This program calls each public operation that uses a key, on x86-64 Linux. It then looks
-for the key, and for values computed from it, on the stack and in the registers.
+This program calls each public operation that computes with a key, on x86-64 Linux. It
+then looks for the key, and for values computed from it, on the stack and in the
+registers. It fails if a public function of the crate has no case and is not in its list
+of functions without a key (`WITHOUT_A_KEY` in `src/cases.rs`).
 
 ## Run
 
