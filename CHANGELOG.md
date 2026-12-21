@@ -1,58 +1,88 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - unreleased
+
+Change the version to `"0.6"` in your `Cargo.toml`: `cargo update` does not bring the fixes
+to a program that asks for `"0.5"`. [Migration from 0.5](#migration-from-05) has each call
+that changes.
+
+If you cannot change the version yet:
+
+- With 0.3.0 to 0.5.0, run `cargo update -p zeroize`. With zeroize 1.9.0, `{:?}` of a key
+  from `kdf()`, `extract_128()` or `derive_algorithm_key()` prints the key. Look for such keys
+  in your logs.
+- With 0.5.0, do not call `answer_challenge()`, which leaves CK, IK and RES in memory. Call
+  `check_autn()` and read its result with `match &result`: a move, also by `?`, leaves a copy.
+  Then check the separation bit and the SQN yourself, and call `auts()` if the SQN is not
+  fresh.
 
 ### Added
 
 - `nas_5gs::serving_network_name()`: the serving network name of a PLMN, with three digits
   of MNC.
+- `from_slice()` for `HomeNetworkPrivateKey` and `HomeNetworkPublicKey`: a key from a slice
+  and the number of its profile.
 - `nas_5gs::EphemeralPrivateKey` and `Protection::EciesWithEphemeral`: conceal a SUCI with
-  a key that you choose, for a test with a known result.
-- `from_slice()` for `HomeNetworkPrivateKey`, `HomeNetworkPublicKey` and
-  `EphemeralPrivateKey`: a key of a profile from a slice, with an error for a wrong length.
-- `EphemeralPrivateKey::shared_secret()`: the `SharedSecret` with a home network key.
+  a key that you choose, for a test with a known result. `EphemeralPrivateKey::shared_secret()`
+  gives the `SharedSecret` with a home network key.
 - `wiped()`: clears the stack and the registers after code of your own that moves keys.
 
 ### Changed
 
-- **Breaking:** `identity` is that of oxirush-utils 0.6. Update your other dependencies on
-  oxirush-utils together.
-- **Breaking:** `AccessKeyCount::Handover` is `AccessKeyCount::HandoverWithNewKey`: the COUNT
-  2^32 - 1 is only for a KAMF or a KASME that the handover itself brings.
-- **Breaking:** `SuciError::Identity` holds the error of the identity, which says why it cannot
-  be concealed.
-
-- **Breaking:** `re_establishment_nas_mac()` returns a `ReEstablishmentNasMac` with the fields
-  `ul_nas_mac` and `dl_nas_mac`, not two `u16`.
-- **Breaking:** `eap_aka_prime::Keys::derive()` returns a `Result`.
-- `derive_kamf()` and `eap_aka_prime::Keys::derive()` refuse an IMSI with `imsi-` in front,
-  which gave other keys. Pass `supi.identity()`.
-- The text of each error is shorter and has one form: `invalid K: expected 16 octets,
-  found 15`.
-- `NasCount::estimate_from_low_bits()` returns `InvalidParameter`, not `OutOfRange`, for a
-  number of bits that is not 1 to 8.
+- **Breaking:** `identity` is that of oxirush-utils 0.6. If you also depend on oxirush-utils,
+  update it together.
+- **Breaking:** `AccessKeyCount::HandoverWithNewKey` replaces `Handover`. The COUNT 2^32 - 1
+  is only for a KAMF or a KASME that the handover itself brings.
+- **Breaking:** `kdf()` takes FC and the parameters, and `build_s()` is gone. A parameter can
+  be a key, which `build_s()` left in freed heap.
+- **Breaking:** `eap_aka_prime::Keys::derive()` returns a `Result`. It and `derive_kamf()`
+  refuse an IMSI with `imsi-` in front, which gave other keys.
+- **Breaking:** `re_establishment_nas_mac()` returns its two MACs by name.
+- **Breaking:** `SuciError::Identity` holds the error that says why. A key of a wrong length is
+  `SuciError::InvalidKeyLength`.
+- **Breaking:** `NasCount::estimate_from_low_bits()` returns `InvalidParameter`, not
+  `OutOfRange`, for a number of bits that is not 1 to 8.
+- Most error texts are shorter and have one form: `invalid K: expected 16 octets, found 15`.
 
 ### Removed
 
-- **Breaking:** `derive_kamf_prime()` and `KamfMobilityDirection`: use
-  `derive_kamf_prime_idle()` or `derive_kamf_prime_handover()`.
-- **Breaking:** `SecurityError::UnsupportedAlgorithm`: `Algorithm::try_from(number)?` returns the
-  error of oxirush-utils, which `?` converts.
-- **Breaking:** `kdf::build_s()`: `kdf::kdf()` takes FC and the parameters. A parameter can be
-  a key, and `build_s()` left it in freed heap.
 - **Breaking:** `VectorJob::into_vector()` and `AutnJob::into_response()`, which left a copy
-  of the keys in the job. Use `vector()` and `response()`, which return a reference.
+  of the keys in the job.
+- **Breaking:** `SecurityError::UnsupportedAlgorithm`. `?` converts the error of
+  `Algorithm::try_from()`.
+- **Breaking:** `derive_kamf_prime()` and `KamfMobilityDirection`, which
+  `derive_kamf_prime_idle()` and `derive_kamf_prime_handover()` replace.
 
 ### Fixed
 
-- `Milenage::answer_challenge()` left CK, IK and RES on the stack. With 0.5.0, call
-  `check_autn()` and `auts()` instead.
-- `{:?}` of a key that `kdf`, `extract_128` or `derive_algorithm_key` returned printed the key
-  with zeroize 1.9.0. The crate now needs 1.9.1. With 0.5.0, run `cargo update -p zeroize`.
+- `Milenage::answer_challenge()` left CK, IK and RES on the stack and in registers.
+- `{:?}` of a key from `kdf()`, `extract_128()` or `derive_algorithm_key()` printed the key with
+  zeroize 1.9.0. The crate now needs 1.9.1.
 - `Milenage::new()`, `Milenage::with_constants()` and `Keys::kausf()` now clear what they
   used.
 - In a build with `--cfg aes_backend="soft"`, MILENAGE could leave up to 184 octets of its
   stack uncleared.
+
+### Migration from 0.5
+
+| 0.5 | 0.6 |
+|-----|-----|
+| `kdf(key, &build_s(fc, &[p0, p1])?)` | `kdf(key, fc, &[p0, p1])?` |
+| `AccessKeyCount::Handover` | `AccessKeyCount::HandoverWithNewKey` |
+| `derive_kamf_prime(&kamf, KamfMobilityDirection::IdleMobility, count)` | `derive_kamf_prime_idle(&kamf, count)` |
+| `derive_kamf_prime(&kamf, KamfMobilityDirection::Handover, count)` | `derive_kamf_prime_handover(&kamf, count)` |
+| `derive_kamf(&kseaf, "imsi-208930000000001", &abba)?` | `derive_kamf(&kseaf, supi.identity(), &abba)?` |
+| `Keys::derive(&ck_prime, &ik_prime, identity)` | `Keys::derive(&ck_prime, &ik_prime, identity)?` |
+| `let (ul, dl) = re_establishment_nas_mac(..)?` | `let macs = re_establishment_nas_mac(..)?`, then `macs.ul_nas_mac` and `macs.dl_nas_mac` |
+| `jobs.into_iter().filter_map(VectorJob::into_vector)` | `jobs.iter().filter_map(VectorJob::vector)` |
+| `jobs.into_iter().filter_map(AutnJob::into_response)` | `jobs.iter().filter_map(AutnJob::response)` |
+| `Algorithm::try_from(n).map_err(SecurityError::UnsupportedAlgorithm)?` | `Algorithm::try_from(n)?` |
+| `Err(SecurityError::UnsupportedAlgorithm(n))` | `Err(SecurityError::Identity(error))` |
+| `Err(SecurityError::OutOfRange { .. })` of `estimate_from_low_bits` | `Err(SecurityError::InvalidParameter(_))` |
+| `Err(SuciError::Identity)` | `Err(SuciError::Identity(error))` |
+| `Err(SuciError::InvalidKey)` of a key of a wrong length | `Err(SuciError::InvalidKeyLength { .. })` |
+| `Imei::from_nas_octets_tolerant(3, octets)?.0` | `Imei::from_nas_octets(3, octets)?` |
+| `format!("5G:mnc{mnc:0>3}.mcc{mcc}.3gppnetwork.org")` | `serving_network_name(plmn)` (the old text still works) |
 
 ## 0.5.0 - 2026-11-16
 
