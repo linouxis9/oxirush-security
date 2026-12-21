@@ -17,6 +17,8 @@
   oxirush-utils together.
 - **Breaking:** `AccessKeyCount::Handover` is `AccessKeyCount::HandoverWithNewKey`: the COUNT
   2^32 - 1 is only for a KAMF or a KASME that the handover itself brings.
+- **Breaking:** `SuciError::Identity` holds the error of the identity, which says why it cannot
+  be concealed.
 
 - The text of each error is shorter and has one form: `invalid K: expected 16 octets,
   found 15`.

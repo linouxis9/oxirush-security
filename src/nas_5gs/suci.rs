@@ -19,7 +19,7 @@ use core::fmt;
 use ecies::{PROFILE_A_PUBLIC_KEY_LEN, PROFILE_B_PUBLIC_KEY_LEN};
 use oxirush_utils::identity::{
     self, Fault, ImsiSuci, NaiSuci, Plmn, ProtectionScheme, RoutingIndicator, Suci, Supi, SupiType,
-    tbcd,
+    nai, tbcd,
 };
 
 /// How to conceal a SUPI.
@@ -143,9 +143,8 @@ pub enum SuciError {
     Plaintext,
     /// The home network key is not valid for its profile.
     InvalidKey,
-    /// The identity cannot be concealed. See [`conceal_imsi`] and
-    /// [`conceal_nai`].
-    Identity,
+    /// The identity cannot be concealed. The error says why.
+    Identity(identity::Error),
     /// The random number generator of the system failed.
     RandomSource,
 }
@@ -176,7 +175,7 @@ impl fmt::Display for SuciError {
                 f.write_str("the NAI and the mobile identity have different SUPI types")
             }
             Self::NullSchemeRequired => f.write_str("expected the null scheme for a GCI or a GLI"),
-            Self::Nai(error) => error.fmt(f),
+            Self::Nai(error) | Self::Identity(error) => error.fmt(f),
             Self::MncLengthUnknown => {
                 f.write_str("unknown number of MNC digits in the realm of an IMSI")
             }
@@ -195,7 +194,6 @@ impl fmt::Display for SuciError {
                 f.write_str("invalid plaintext: expected an identity of the SUPI type")
             }
             Self::InvalidKey => f.write_str("invalid home network key"),
-            Self::Identity => f.write_str("the identity cannot be concealed"),
             Self::RandomSource => f.write_str("the random number generator of the system failed"),
         }
     }
@@ -246,8 +244,8 @@ fn public_key_len(scheme: ProtectionScheme) -> Option<usize> {
 ///
 /// # Errors
 ///
-/// - [`Identity`](SuciError::Identity): `msin` is not made of decimal digits,
-///   or the IMSI is longer than 15 digits.
+/// - [`Identity`](SuciError::Identity): `msin` is empty or not made of decimal
+///   digits, or the IMSI is longer than 15 digits.
 /// - [`KeyIdentifier`](SuciError::KeyIdentifier): the key identifier is 0 or
 ///   255.
 /// - [`WrongKeyType`](SuciError::WrongKeyType): the ephemeral key is of another
@@ -299,13 +297,12 @@ pub fn conceal_imsi(
     protection: Protection<'_>,
 ) -> Result<Suci, SuciError> {
     wipe::suci(|| {
-        let clear =
-            ImsiSuci::null(plmn, routing_indicator, msin).map_err(|_| SuciError::Identity)?;
+        let clear = ImsiSuci::null(plmn, routing_indicator, msin).map_err(SuciError::Identity)?;
         match protection.ecies() {
             None => Ok(Suci::Imsi(clear)),
             Some((key_id, key, ephemeral)) => {
                 // TS 33.501 Annex C.3.1: the plaintext is the MSIN in BCD.
-                let bcd = tbcd::encode(msin).map_err(|_| SuciError::Identity)?;
+                let bcd = tbcd::encode(msin).map_err(SuciError::Identity)?;
                 let output = protect(key_id, key, ephemeral, &bcd)?;
                 let routing = routing_indicator;
                 let suci = ImsiSuci::concealed(plmn, routing, key.scheme(), key_id, output)?;
@@ -338,14 +335,12 @@ pub fn conceal_nai(
     protection: Protection<'_>,
 ) -> Result<Suci, SuciError> {
     wipe::suci(|| {
+        // The digits of an IMSI are no NAI.
         let kind = supi.supi_type();
         if kind == SupiType::Imsi {
-            return Err(SuciError::Identity);
+            Supi::network_specific(supi.identity()).map_err(SuciError::Identity)?;
         }
-        let (username, realm) = supi
-            .identity()
-            .rsplit_once('@')
-            .ok_or(SuciError::Identity)?;
+        let (username, realm) = supi.identity().rsplit_once('@').unwrap_or_default();
         // The null scheme checks the realm and the username.
         let refused = |error: identity::Error| match error.member {
             "routing-indicator" => SuciError::RoutingIndicator,
@@ -355,9 +350,9 @@ pub fn conceal_nai(
         match protection.ecies() {
             None => Ok(Suci::Nai(clear)),
             Some(_) if kind != SupiType::NetworkSpecific => Err(SuciError::NullSchemeRequired),
-            // ECIES needs at least one octet of plaintext.
-            Some(_) if username.is_empty() => Err(SuciError::Identity),
             Some((key_id, key, ephemeral)) => {
+                // ECIES needs at least one octet of plaintext.
+                nai::check_username(username).map_err(SuciError::Identity)?;
                 let output = protect(key_id, key, ephemeral, username.as_bytes())?;
                 let (routing, scheme) = (routing_indicator, key.scheme());
                 let suci = NaiSuci::concealed(kind, routing, scheme, key_id, output, realm)?;
@@ -980,8 +975,21 @@ mod tests {
             )
         }
         // No MSIN, one that is not digits, and one too long for 208 93
-        for msin in ["", "12a4", "12345678901", " 1"] {
-            assert_eq!(conceal(msin, Protection::Null), Err(SuciError::Identity));
+        let reason = |result: Result<Suci, SuciError>| match result {
+            Err(error @ SuciError::Identity(_)) => error.to_string(),
+            other => panic!("{other:?}"),
+        };
+        for (msin, text) in [
+            ("", "invalid msin: expected 1 to 10 digits, found 0"),
+            ("12a4", "invalid msin: expected decimal digits, found 'a'"),
+            (
+                "12345678901",
+                "invalid msin: expected 1 to 10 digits, found 11",
+            ),
+            (" 1", "invalid msin: expected decimal digits, found ' '"),
+        ] {
+            assert_eq!(reason(conceal(msin, Protection::Null)), text);
+            assert_eq!(reason(conceal(msin, ecies(1, &public_a()))), text);
         }
         assert!(conceal("1234567890", Protection::Null).is_ok());
         // An MNC of three digits leaves nine for the MSIN
@@ -994,7 +1002,10 @@ mod tests {
             )
         };
         assert!(three("123456789").is_ok());
-        assert_eq!(three("1234567890"), Err(SuciError::Identity));
+        assert_eq!(
+            reason(three("1234567890")),
+            "invalid msin: expected 1 to 9 digits, found 10"
+        );
 
         // The key identifiers that no key has
         for key_id in [0, 255] {

@@ -320,9 +320,10 @@ fn ecies_profiles_refuse_an_empty_identity_and_its_output() {
             key_id: 1,
             key: public,
         };
+        let error = conceal_imsi(plmn, "", RoutingIndicator::default(), protection).unwrap_err();
         assert_eq!(
-            conceal_imsi(plmn, "", RoutingIndicator::default(), protection),
-            Err(SuciError::Identity)
+            error.to_string(),
+            "invalid msin: expected 1 to 9 digits, found 0"
         );
         // The ephemeral key and the MAC tag of a real output, with its one
         // octet of ciphertext taken out.
@@ -465,9 +466,20 @@ fn an_anonymous_nai_is_concealed_with_the_null_scheme_alone() {
         key: &public,
     };
     let routing = RoutingIndicator::default();
+    let error = conceal_nai(&anonymous, routing, protection).unwrap_err();
+    assert!(matches!(error, SuciError::Identity(_)));
     assert_eq!(
-        conceal_nai(&anonymous, routing, protection).map(|_| ()),
-        Err(SuciError::Identity)
+        error.to_string(),
+        "invalid username: expected 1 to 253 octets, found 0"
     );
     assert!(conceal_nai(&anonymous, routing, Protection::Null).is_ok());
+
+    // An IMSI has no realm
+    let imsi = Supi::imsi("274012001002086").unwrap();
+    let error = conceal_nai(&imsi, routing, protection).unwrap_err();
+    assert!(matches!(error, SuciError::Identity(_)));
+    assert!(
+        error.to_string().starts_with("invalid nai: expected "),
+        "{error}"
+    );
 }
