@@ -68,8 +68,8 @@ impl AuthenticationVector {
 
     /// Returns XRES\* for 5G AKA (TS 33.501 Annex A.4).
     ///
-    /// `sn_name` is the serving network name, such as
-    /// `5G:mnc093.mcc208.3gppnetwork.org`.
+    /// `sn_name` is the serving network name: see
+    /// [`serving_network_name`](crate::nas_5gs::serving_network_name).
     ///
     /// # Errors
     ///
@@ -127,8 +127,8 @@ impl UsimResponse {
 
     /// Returns RES\* for 5G AKA (TS 33.501 Annex A.4).
     ///
-    /// `sn_name` is the serving network name, such as
-    /// `5G:mnc093.mcc208.3gppnetwork.org`.
+    /// `sn_name` is the serving network name: see
+    /// [`serving_network_name`](crate::nas_5gs::serving_network_name).
     ///
     /// # Errors
     ///

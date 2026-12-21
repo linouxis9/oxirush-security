@@ -18,13 +18,11 @@
 //! Derives the keys of 5G: CK and IK, KAUSF, KSEAF, KAMF, then the NAS keys and
 //! KgNB.
 
+use oxirush_security::identity::{Algorithm, Plmn, Supi};
 use oxirush_security::nas_5gs::{
     derive_kamf, derive_kamf_prime_idle, derive_kausf, derive_kgnb, derive_knas_enc,
-    derive_knas_int, derive_kseaf, derive_nh,
+    derive_knas_int, derive_kseaf, derive_nh, serving_network_name,
 };
-
-use oxirush_security::identity::Algorithm;
-use oxirush_security::identity::Supi;
 use oxirush_security::{Autn, Ck, Ik, NasCount, SecurityError};
 
 fn main() -> Result<(), SecurityError> {
@@ -34,15 +32,15 @@ fn main() -> Result<(), SecurityError> {
     let mut autn = [0x33; 16];
     autn[6..].copy_from_slice(&[0x80, 0x00, 1, 2, 3, 4, 5, 6, 7, 8]);
     let autn = Autn::new(&autn);
-    let sn_name = b"5G:mnc093.mcc208.3gppnetwork.org";
+    let sn_name = serving_network_name(Plmn::new("208", "93")?);
     let abba = [0x00, 0x00]; // 5G standalone
 
     // CK, IK -> KAUSF.
-    let k_ausf = derive_kausf(&ck, &ik, sn_name, &autn)?;
+    let k_ausf = derive_kausf(&ck, &ik, sn_name.as_bytes(), &autn)?;
     println!("KAUSF: {}", hex::encode(k_ausf.as_octets()));
 
     // KAUSF -> KSEAF.
-    let k_seaf = derive_kseaf(&k_ausf, sn_name)?;
+    let k_seaf = derive_kseaf(&k_ausf, sn_name.as_bytes())?;
     println!("KSEAF: {}", hex::encode(k_seaf.as_octets()));
 
     // KSEAF -> KAMF, with the digits of the IMSI.

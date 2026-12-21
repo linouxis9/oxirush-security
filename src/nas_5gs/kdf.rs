@@ -28,10 +28,37 @@ use crate::common::keys::{Autn, Ck, Ik, Rand};
 use crate::common::wipe;
 use crate::nas_eps::KAsme;
 use oxirush_utils::identity::Algorithm;
+#[cfg(feature = "alloc")]
+use oxirush_utils::identity::Plmn;
 use zeroize::Zeroizing;
 
 // TS 33.501 Annex A.8.
 const FC_ALGORITHM_KEY: u8 = 0x69;
+
+/// Returns the serving network name of a PLMN (TS 24.501 §9.12.1).
+///
+/// The functions that take an `sn_name` need its octets. The MNC in it always
+/// has three digits: a wrong name gives another key, not an error.
+///
+/// For an SNPN, add `:` and the 11 hexadecimal digits of the NID, in upper
+/// case.
+///
+/// # Examples
+///
+/// ```
+/// use oxirush_security::identity::Plmn;
+/// use oxirush_security::nas_5gs::serving_network_name;
+///
+/// let name = serving_network_name(Plmn::new("208", "93")?);
+/// assert_eq!(name, "5G:mnc093.mcc208.3gppnetwork.org");
+/// # Ok::<(), oxirush_security::identity::Error>(())
+/// ```
+#[cfg(feature = "alloc")]
+#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+pub fn serving_network_name(plmn: Plmn) -> alloc::string::String {
+    let (mcc, mnc) = (plmn.mcc(), plmn.mnc());
+    alloc::format!("5G:mnc{mnc:0>3}.mcc{mcc}.3gppnetwork.org")
+}
 
 fn ck_ik(ck: &Ck, ik: &Ik) -> Zeroizing<[u8; 32]> {
     let mut key = Zeroizing::new([0u8; 32]);
@@ -43,8 +70,7 @@ fn ck_ik(ck: &Ck, ik: &Ik) -> Zeroizing<[u8; 32]> {
 /// Derives KAUSF from CK and IK, in the home network and the UE (TS 33.501
 /// Annex A.2).
 ///
-/// - `sn_name` is the serving network name, such as
-///   `5G:mnc093.mcc208.3gppnetwork.org`.
+/// - `sn_name` is the serving network name: see [`serving_network_name`].
 /// - `autn` is the AUTN of the authentication.
 ///
 /// # Errors
@@ -54,8 +80,10 @@ fn ck_ik(ck: &Ck, ik: &Ik) -> Zeroizing<[u8; 32]> {
 ///
 /// # Examples
 ///
-/// ```
-/// use oxirush_security::nas_5gs::derive_kausf;
+#[cfg_attr(feature = "alloc", doc = "```")]
+#[cfg_attr(not(feature = "alloc"), doc = "```ignore")]
+/// use oxirush_security::identity::Plmn;
+/// use oxirush_security::nas_5gs::{derive_kausf, serving_network_name};
 ///
 /// // The vector of the subscriber of TS 35.208 test set 1
 /// # use oxirush_security::milenage::{Amf, K, Milenage, Opc, Sqn};
@@ -66,8 +94,9 @@ fn ck_ik(ck: &Ck, ik: &Ik) -> Zeroizing<[u8; 32]> {
 /// # let rand = Rand::from_slice(&octets("23553cbe9637a89d218ae64dae47bf35")).unwrap();
 /// # let (sqn, amf) = (Sqn::try_from(0xff9b_b4d0_b607).unwrap(), Amf::new(&[0xb9, 0xb9]));
 /// let vector = Milenage::new(&k, &opc).authentication_vector(&rand, &sqn, &amf);
-/// let sn_name = b"5G:mnc093.mcc208.3gppnetwork.org";
-/// let k_ausf = derive_kausf(vector.ck(), vector.ik(), sn_name, vector.autn()).unwrap();
+/// let sn_name = serving_network_name(Plmn::new("208", "93").unwrap());
+/// let (ck, ik, autn) = (vector.ck(), vector.ik(), vector.autn());
+/// let k_ausf = derive_kausf(ck, ik, sn_name.as_bytes(), autn).unwrap();
 /// let expected = "f2e35260f85194d4f891504d02111e56689ac23dd393bee3abbcc5bfbc013ef9";
 /// assert_eq!(hex::encode(k_ausf.as_octets()), expected);
 /// ```
@@ -85,8 +114,7 @@ pub fn derive_kausf(ck: &Ck, ik: &Ik, sn_name: &[u8], autn: &Autn) -> Result<KAu
 
 /// Derives KSEAF from KAUSF (TS 33.501 Annex A.6).
 ///
-/// `sn_name` is the serving network name, such as
-/// `5G:mnc093.mcc208.3gppnetwork.org`.
+/// `sn_name` is the serving network name: see [`serving_network_name`].
 ///
 /// # Errors
 ///
@@ -95,13 +123,16 @@ pub fn derive_kausf(ck: &Ck, ik: &Ik, sn_name: &[u8], autn: &Autn) -> Result<KAu
 ///
 /// # Examples
 ///
-/// ```
-/// use oxirush_security::nas_5gs::{KAusf, derive_kseaf};
+#[cfg_attr(feature = "alloc", doc = "```")]
+#[cfg_attr(not(feature = "alloc"), doc = "```ignore")]
+/// use oxirush_security::identity::Plmn;
+/// use oxirush_security::nas_5gs::{KAusf, derive_kseaf, serving_network_name};
 ///
 /// // The KAUSF of the example of `derive_kausf`
 /// let k_ausf = "f2e35260f85194d4f891504d02111e56689ac23dd393bee3abbcc5bfbc013ef9";
 /// let k_ausf = KAusf::from_slice(&hex::decode(k_ausf).unwrap()).unwrap();
-/// let k_seaf = derive_kseaf(&k_ausf, b"5G:mnc093.mcc208.3gppnetwork.org").unwrap();
+/// let sn_name = serving_network_name(Plmn::new("208", "93").unwrap());
+/// let k_seaf = derive_kseaf(&k_ausf, sn_name.as_bytes()).unwrap();
 /// let expected = "cfddde483bd1318a412e98870f556410905be4fb7500abed93ee16af71bbb3fa";
 /// assert_eq!(hex::encode(k_seaf.as_octets()), expected);
 /// ```
@@ -211,8 +242,7 @@ fn response_star(
 
 /// Computes RES\* in the UE, from the RES of the USIM (TS 33.501 Annex A.4).
 ///
-/// `sn_name` is the serving network name, such as
-/// `5G:mnc093.mcc208.3gppnetwork.org`.
+/// `sn_name` is the serving network name: see [`serving_network_name`].
 ///
 /// # Errors
 ///
@@ -233,6 +263,8 @@ pub fn compute_res_star(
 }
 
 /// Computes XRES\* in the home network, from XRES (TS 33.501 Annex A.4).
+///
+/// `sn_name` is the serving network name: see [`serving_network_name`].
 ///
 /// Compare the RES\* of the UE with it with [`XresStar::accepts`].
 ///
@@ -272,8 +304,7 @@ pub fn compute_hres_star(rand: &Rand, res_star: &ResStar) -> HresStar {
 /// use oxirush_security::Rand;
 /// use oxirush_security::nas_5gs::{XresStar, compute_hxres_star};
 ///
-/// // The RAND of TS 35.208 test set 1, and the XRES* of the serving
-/// // network 5G:mnc093.mcc208.3gppnetwork.org
+/// // The RAND of TS 35.208 test set 1, and its XRES* in the network 208-93
 /// let octets = |s: &str| hex::decode(s).unwrap();
 /// let rand = Rand::from_slice(&octets("23553cbe9637a89d218ae64dae47bf35")).unwrap();
 /// let xres_star = XresStar::from_slice(&octets("5cc9527f4d21c43bee83a15443acf1c4")).unwrap();
@@ -758,6 +789,20 @@ mod tests {
     /// The octets 0, 1, 2 and so on.
     fn counting() -> [u8; 32] {
         core::array::from_fn(|index| index as u8)
+    }
+
+    /// The two examples of an MNC: TS 24.501 §9.12.1, example 1, and one of
+    /// three digits.
+    #[cfg(feature = "alloc")]
+    #[test]
+    fn a_serving_network_name_has_three_digits_of_mnc() {
+        for (mcc, mnc, name) in [
+            ("234", "15", "5G:mnc015.mcc234.3gppnetwork.org"),
+            ("310", "260", "5G:mnc260.mcc310.3gppnetwork.org"),
+            ("001", "01", "5G:mnc001.mcc001.3gppnetwork.org"),
+        ] {
+            assert_eq!(serving_network_name(Plmn::new(mcc, mnc).unwrap()), name);
+        }
     }
 
     #[test]

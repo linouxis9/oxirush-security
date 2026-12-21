@@ -104,8 +104,8 @@ const BLOCKS: usize = KEYING.div_ceil(32);
 /// Derives CK' and IK' from an authentication vector and the name of the access
 /// network.
 ///
-/// In 5GS, `network_name` is the serving network name, such as
-/// `5G:mnc093.mcc208.3gppnetwork.org`.
+/// In 5GS, `network_name` is the serving network name: see
+/// [`serving_network_name`](crate::nas_5gs::serving_network_name).
 ///
 /// # Errors
 ///

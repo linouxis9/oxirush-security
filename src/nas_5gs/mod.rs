@@ -27,6 +27,9 @@ mod security;
 #[cfg(feature = "suci")]
 mod suci;
 
+#[cfg(feature = "alloc")]
+#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+pub use kdf::serving_network_name;
 pub use kdf::{
     IabIpAddress, KamfMobilityDirection, TnapKeyUsage, compute_hres_star, compute_hxres_star,
     compute_res_star, compute_xres_star, derive_kamf, derive_kamf_prime,

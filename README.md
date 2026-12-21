@@ -201,10 +201,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 This runs both sides, from K to KAMF, with the subscriber of TS 35.208 test set 1.
 
 ```rust
-use oxirush_security::milenage::{Amf, K, Milenage, Opc, Sqn};
-use oxirush_security::nas_5gs::{compute_hxres_star, derive_kamf, derive_kausf, derive_kseaf};
-use oxirush_security::identity::Supi;
 use oxirush_security::Rand;
+use oxirush_security::identity::{Plmn, Supi};
+use oxirush_security::milenage::{Amf, K, Milenage, Opc, Sqn};
+use oxirush_security::nas_5gs::{
+    compute_hxres_star, derive_kamf, derive_kausf, derive_kseaf, serving_network_name,
+};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let k = K::from_slice(&hex::decode("465b5ce8b199b49faa5f0a2ee238a6bc")?)?;
@@ -212,7 +214,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let subscriber = Milenage::new(&k, &opc);
     let rand = Rand::from_slice(&hex::decode("23553cbe9637a89d218ae64dae47bf35")?)?;
     let (sqn, amf) = (Sqn::try_from(0xff9b_b4d0_b607)?, Amf::new(&[0xb9, 0xb9]));
-    let sn_name = b"5G:mnc093.mcc208.3gppnetwork.org";
+    // 5G:mnc093.mcc208.3gppnetwork.org: another name gives other keys, not an error
+    let sn_name = serving_network_name(Plmn::new("208", "93")?);
+    let sn_name = sn_name.as_bytes();
 
     // UDM: the authentication vector of MILENAGE, then KAUSF and XRES*
     let vector = subscriber.authentication_vector(&rand, &sqn, &amf);

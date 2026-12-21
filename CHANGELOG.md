@@ -4,6 +4,8 @@
 
 ### Added
 
+- `nas_5gs::serving_network_name()`: the serving network name of a PLMN, with three digits
+  of MNC.
 - `nas_5gs::EphemeralPrivateKey` and `Protection::EciesWithEphemeral`: conceal a SUCI with
   a key that you choose, for a test with a known result.
 - `EphemeralPrivateKey::shared_secret()`: the `SharedSecret` with a home network key.

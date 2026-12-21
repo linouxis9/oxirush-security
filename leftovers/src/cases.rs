@@ -1877,7 +1877,7 @@ const WITHOUT_A_KEY: &str = "
     NasCount::wrapping_estimate NasCount::wrapping_estimate_from_low_bits
     NasCount::wrapping_next
     implementation select_ciphering_algorithm select_integrity_algorithm
-    build_s compute_hash_mme
+    build_s compute_hash_mme serving_network_name
     Amf::separation_bit Autn::sqn_xor_ak Constants::new Milenage::constants
     Sqn::from_seq_ind Sqn::get Sqn::ind Sqn::seq
     EphemeralPrivateKey::scheme HomeNetworkPrivateKey::scheme
