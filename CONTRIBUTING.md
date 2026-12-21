@@ -16,7 +16,7 @@ The repository has three more test programs:
 | Directory | What it checks |
 |-----------|----------------|
 | [`differential/`](differential/README.md) | MILENAGE gives the same values as three other implementations |
-| [`leftovers/`](leftovers/README.md) | No key stays on the stack or in a register after a call, on x86-64 |
+| [`leftovers/`](leftovers/README.md) | No key stays on the stack, in a register or in freed heap after a call, on x86-64 |
 | [`emulated-aarch64/`](emulated-aarch64/README.md) | The AArch64 code gives the right values and leaves no key |
 
 Run `leftovers/` after a change of code that uses a key.
