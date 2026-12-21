@@ -15,12 +15,15 @@
    limitations under the License.
 */
 
-//! What an operation leaves on the stack and in the registers. See `README.md`.
+//! What an operation leaves on the stack, in the registers and in freed heap.
+//! See `README.md`.
 //!
 //! Each operation runs on a thread of its own, whose stack is painted with a
 //! pattern before. After it, the registers and the 256 KiB below the stack
-//! pointer are copied, and the secrets are looked for in both. The keys live on
-//! the heap, so a secret that is found is a copy that the crate made.
+//! pointer are copied, and the secrets are looked for in both. Each heap block
+//! that the operation frees is copied before it is freed, and searched too. The
+//! keys live on the heap in blocks that are not freed, so a secret that is found
+//! is a copy that the crate made.
 //!
 //! Each operation runs twice in each form of the code: without the clearing, to
 //! see that the search works and to measure the depth, and with it.
@@ -33,8 +36,9 @@ mod values;
 
 use oxirush_security::Implementation;
 use oxirush_security::hooks::{cleared, narrow, scalar, unwiped};
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 
 /// Octets below the stack pointer that are painted, then copied out.
 const SCANNED: usize = 256 * 1024;
@@ -105,6 +109,53 @@ fn processor() -> String {
     )
 }
 
+/// The octets that the copies of the freed blocks may have.
+const FREED: usize = 1 << 20;
+
+/// The blocks that the operation freed, one after the other, as they were when
+/// it freed them, and how many octets they have.
+static FREED_OCTETS: [AtomicU8; FREED] = [const { AtomicU8::new(0) }; FREED];
+static FREED_LENGTH: AtomicUsize = AtomicUsize::new(0);
+/// Whether an operation runs.
+static WATCHING: AtomicBool = AtomicBool::new(false);
+
+/// The heap of the program. A block that grows is a new block: the trait has
+/// `realloc` copy the octets and free the old block.
+struct Heap;
+
+#[global_allocator]
+static HEAP: Heap = Heap;
+
+// SAFETY (of a test tool): the blocks are those of the system. A block is read
+// before it is freed, within its layout, one octet at a time. An octet that the
+// program never wrote is read as whatever is there.
+unsafe impl GlobalAlloc for Heap {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+        if WATCHING.load(Ordering::Relaxed) {
+            let from = FREED_LENGTH.fetch_add(layout.size(), Ordering::Relaxed);
+            for at in 0..layout.size() {
+                let octet = unsafe { block.add(at).read_volatile() };
+                if let Some(copy) = FREED_OCTETS.get(from + at) {
+                    copy.store(octet, Ordering::Relaxed);
+                }
+            }
+        }
+        unsafe { System.dealloc(block, layout) }
+    }
+}
+
+/// Copies out the blocks that the operation freed, and forgets them.
+fn take_freed() -> Vec<u8> {
+    let length = FREED_LENGTH.swap(0, Ordering::Relaxed);
+    assert!(length <= FREED, "the operation frees {length} octets");
+    let octets = FREED_OCTETS[..length].iter();
+    octets.map(|octet| octet.load(Ordering::Relaxed)).collect()
+}
+
 /// The registers that an x86-64 function need not give back as it found
 /// them: nine general ones, and the sixteen vector ones.
 #[repr(C)]
@@ -161,10 +212,12 @@ pub fn here() {
         );
     }
     CALLER.store(pointer, Ordering::Relaxed);
-    // What was cleared before is not of the operation
+    // What was cleared or freed before is not of the operation
     cleared();
     OWNED[0].store(0, Ordering::Relaxed);
     OWNED[1].store(0, Ordering::Relaxed);
+    FREED_LENGTH.store(0, Ordering::Relaxed);
+    WATCHING.store(true, Ordering::Relaxed);
 }
 
 /// Paint what is below the stack pointer, down to 256 KiB.
@@ -280,6 +333,8 @@ struct Left {
     /// Where the value of the operation is, in the copy.
     owned: std::ops::Range<usize>,
     registers: Registers,
+    /// The heap blocks that the operation freed.
+    freed: Vec<u8>,
 }
 
 impl Left {
@@ -315,8 +370,8 @@ impl Left {
         &self.stack[top - to..top - from]
     }
 
-    /// Where the secrets are found, in words for a reader: on the stack,
-    /// and in the registers unless `registers` is false.
+    /// Where the secrets are found, in words for a reader: on the stack, in
+    /// freed heap, and in the registers unless `registers` is false.
     fn findings(&self, secrets: &[values::Secret], registers: bool) -> Vec<String> {
         let mut findings = Vec::new();
         for (name, secret) in secrets {
@@ -357,6 +412,14 @@ impl Left {
                     });
                     break;
                 }
+            }
+
+            if self
+                .freed
+                .windows(secret.len())
+                .any(|window| window == secret)
+            {
+                findings.push(format!("{name} in freed heap"));
             }
 
             // A register holds eight octets, or thirty-two: any eight
@@ -405,6 +468,7 @@ fn observe(victim: impl FnOnce() + Send + 'static) -> Left {
             let out = stack.as_mut_ptr();
             paint();
             call_and_store(&mut once, &mut registers);
+            WATCHING.store(false, Ordering::Relaxed);
             copy_stack(out);
             let (top, caller) = (TOP.load(Ordering::Relaxed), CALLER.load(Ordering::Relaxed));
             let lowest = top - SCANNED;
@@ -416,6 +480,7 @@ fn observe(victim: impl FnOnce() + Send + 'static) -> Left {
                 caller_address: caller,
                 owned: in_copy(&OWNED[0])..in_copy(&OWNED[1]),
                 registers,
+                freed: take_freed(),
             }
         })
         .expect("a thread")
