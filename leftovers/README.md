@@ -74,13 +74,13 @@ measured:
 | AES on its instructions, one message with a keyed context | 1792 | 864 | 688 |
 | AES on its instructions, from a key, and MILENAGE on them | 2304 | 1081 | 1088 |
 | One message of SNOW 3G or ZUC, a new generator | 4096 | 1872 | 1928 |
-| A derivation | 4096 | 1700 | 1336 |
+| A derivation | 4096 | 1892 | 1336 |
 | What goes through the `aes` crate: AES without its instructions, a new keyed context, the messages of a batch one after the other, MILENAGE without the AES instructions | 8192 on x86, 6144 elsewhere | 2992, and 3968 by the frames of the code for AVX-512F | 1760 |
 | Words of a generator, a comparison, a key that becomes another type | 1536 | 736 | 400 |
 | SUCI | 12288 | 5761 | not in the program |
 | Several messages side by side, the MILENAGE of several subscribers side by side | 18432 | 8000 | 8304 |
 
-The x86-64 figures are the largest of 29 builds with several optimization settings. The
+The x86-64 figures are the largest of 35 builds with several optimization settings. The
 processors were an AMD Ryzen 7 5700G and an AMD Ryzen 7 5800X3D, and the compilers Rust
 1.88, 1.98, 1.99 and 1.100. For the MILENAGE operations, the figures include six CI
 builds. The AArch64 figures come from [`emulated-aarch64/`](../emulated-aarch64/README.md).
