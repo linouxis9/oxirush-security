@@ -153,12 +153,7 @@ fn batches(criterion: &mut Criterion) {
         let subscribers = subscribers(n);
         let autns: Vec<Autn> = subscribers
             .iter()
-            .map(|(subscriber, rand)| {
-                subscriber
-                    .authentication_vector(rand, &sqn, &amf)
-                    .autn()
-                    .clone()
-            })
+            .map(|(subscriber, rand)| *subscriber.authentication_vector(rand, &sqn, &amf).autn())
             .collect();
         let mut group = criterion.benchmark_group(format!("milenage/{n}"));
         group.throughput(Throughput::Elements(n as u64));
