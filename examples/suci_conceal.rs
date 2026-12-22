@@ -64,8 +64,9 @@ fn main() -> Result<(), SuciError> {
     }
     let identity = suci.to_nas_octets()?;
 
-    // Home network: read the SUCI and get the SUPI back.
-    let received = Suci::from_nas_octets(&identity)?;
+    // Home network: read the SUCI and get the SUPI back. The second value lists
+    // what was wrong and accepted, such as a spare bit that is set.
+    let (received, _) = Suci::from_nas_octets_tolerant(&identity)?;
     println!(
         "received: {:?}, key {}, routing indicator {}",
         received.protection_scheme(),

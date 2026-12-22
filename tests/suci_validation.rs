@@ -393,15 +393,14 @@ fn a_suci_that_is_not_one_says_what_is_wrong() {
         0xf2, 0x02, 0xf8, 0x39, 0xca, 0xfe, 0x01, 0xde, 0xad, 0xbe, 0xef,
     ];
     assert_eq!(read(&guti).map(|_| ()), Err(SuciError::NotASuci));
-    // What oxirush-utils refuses of a SUCI, which is no SUCI: a text that is not
-    // its form, and a NAI of a SUPI format that a NAI has not
-    use oxirush_utils::identity::ImsiSuci;
-    let text = "suci".parse::<ImsiSuci>().unwrap_err();
-    assert_eq!(SuciError::from(text), SuciError::NotASuci);
+    // A NAI of a SUPI format that a NAI does not have
     let mut octets = vec![0x41];
     octets.extend_from_slice(b"type1.rid678.schid0.useriduser17@example.com");
     let format = NaiSuci::from_nas_octets(&octets).unwrap_err();
-    assert_eq!(SuciError::from(format), SuciError::NotASuci);
+    assert_eq!(
+        SuciError::from(format).to_string(),
+        "invalid supi-format: expected 1, 2 or 3 for a SUCI in NAI format, found 4"
+    );
     // A SUPI type of the NAI format that is not defined
     let undefined = "type5.rid0.schid0.useriduser@operator.com";
     assert_eq!(from_nai(undefined).map(|_| ()), Err(SuciError::SupiType(5)));

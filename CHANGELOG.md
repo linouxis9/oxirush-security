@@ -46,6 +46,9 @@ If you cannot change the version yet:
   from the UE to the network.
 - **Breaking:** `SuciError::Identity` holds the error that says why. A key of a wrong length is
   `SuciError::InvalidKeyLength`.
+- **Breaking:** `SuciError::Identity` also holds what is wrong in a SUCI, such as a spare bit
+  that is set. This was `NotASuci`, `UnknownScheme(255)` or `SchemeOutput`, with a text that
+  was not true.
 - **Breaking:** `NasCount::estimate_from_low_bits()` returns `InvalidParameter`, not
   `OutOfRange`, for a number of bits that is not 1 to 8.
 - Most error texts are shorter and have one form: `invalid K: expected 16 octets, found 15`.
@@ -89,6 +92,8 @@ If you cannot change the version yet:
 | `Err(SecurityError::UnsupportedAlgorithm(n))` | `Err(SecurityError::Identity(error))` |
 | `Err(SecurityError::OutOfRange { .. })` of `estimate_from_low_bits` | `Err(SecurityError::InvalidParameter(_))` |
 | `Err(SuciError::Identity)` | `Err(SuciError::Identity(error))` |
+| `Err(SuciError::NotASuci)` or `Err(SuciError::UnknownScheme(255))` for a spare bit, a SUPI format of 4 to 7 or a text | `Err(SuciError::Identity(error))` |
+| `Err(SuciError::SchemeOutput)` for a concealed output of a wrong length | `Err(SuciError::Truncated)` if it is too short, `Err(SuciError::Identity(error))` if it is too long |
 | `Err(SuciError::InvalidKey)` of a key of a wrong length | `Err(SuciError::InvalidKeyLength { .. })` |
 | `Supi::parse(text)?`, `NaiSuci::parse(text)?` | `text.parse::<Supi>()?`, `text.parse::<NaiSuci>()?` |
 | `Imei::from_nas_octets_tolerant(3, octets)?.0` | `Imei::from_nas_octets(3, octets)?` |

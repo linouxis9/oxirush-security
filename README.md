@@ -434,8 +434,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let octets = suci.to_nas_octets()?;
 
     // Home network: read the SUCI, and pick the private key by the scheme and the
-    // key identifier
-    let received = Suci::from_nas_octets(&octets)?;
+    // key identifier. The second value lists what was wrong and accepted, such as a
+    // spare bit that is set
+    let (received, _) = Suci::from_nas_octets_tolerant(&octets)?;
     assert_eq!(received.home_network_public_key_identifier(), 27);
     let supi = deconceal(&received, Some(&private))?;
     assert_eq!(supi.to_string(), "imsi-274012001002086");

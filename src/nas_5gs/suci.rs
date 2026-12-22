@@ -2,9 +2,10 @@
 //!
 //! - A UE calls [`conceal_imsi`] or [`conceal_nai`] with the public key of its
 //!   home network.
-//! - The home network (the SIDF) reads the SUCI with [`Suci::from_nas_octets`],
-//!   then calls [`deconceal`] with its private key.
-//!   [`Suci::from_nas_octets_tolerant`] also accepts a spare bit that is set.
+//! - The home network (the SIDF) reads the SUCI with
+//!   [`Suci::from_nas_octets_tolerant`], then calls [`deconceal`] with its
+//!   private key. [`Suci::from_nas_octets`] refuses what a receiver must accept:
+//!   a spare bit that is set, and a SUPI format of 4 to 7.
 //!
 //! Profile A (X25519), Profile B (secp256r1) and the null scheme are supported.
 //! The null scheme conceals nothing.
@@ -72,7 +73,7 @@ impl<'a> Protection<'a> {
 
 /// Why a SUCI was not read, concealed or de-concealed.
 ///
-/// `?` turns an error of [`Suci::from_nas_octets`] into the right variant.
+/// `?` turns an error of [`Suci::from_nas_octets_tolerant`] into it.
 ///
 /// # What to tell the peer
 ///
@@ -152,7 +153,7 @@ pub enum SuciError {
         /// The number of octets given.
         got: usize,
     },
-    /// The identity cannot be concealed. The error says why.
+    /// The identity or the SUCI is not valid. The error says why.
     Identity(identity::Error),
     /// The random number generator of the system failed.
     RandomSource,
@@ -223,23 +224,25 @@ impl From<identity::Error> for SuciError {
             Fault::Value { given, .. } | Fault::Range { given, .. } => u8::try_from(given).ok(),
             _ => None,
         };
-        match (error.member, error.fault) {
-            ("suci", Fault::Length { .. }) => Self::Truncated,
-            ("suci" | "supi-format", _) => Self::NotASuci,
-            ("plmn" | "mcc" | "mnc", _) => Self::HomeNetwork,
-            ("routing-indicator", _) => Self::RoutingIndicator,
-            // Reserved schemes, and a scheme that a GCI or a GLI cannot have.
-            ("protection-scheme", _) => match given {
-                Some(scheme @ 0..=2 | scheme @ 12..=15) if scheme != 0 => Self::NullSchemeRequired,
-                Some(scheme) => Self::UnknownScheme(scheme),
-                None => Self::UnknownScheme(u8::MAX),
-            },
-            ("home-network-public-key-identifier", _) => {
-                Self::KeyIdentifier(given.unwrap_or(u8::MAX))
+        match (error.member, error.fault, given) {
+            ("suci" | "scheme-output", Fault::Length { given, min, .. }, _) if given < min => {
+                Self::Truncated
             }
-            ("msin" | "scheme-output" | "username", _) => Self::SchemeOutput,
-            ("supi-type", Fault::Range { .. }) => Self::SupiType(given.unwrap_or(u8::MAX)),
-            ("supi-type", _) => Self::SupiTypeMismatch,
+            ("suci", Fault::Octet { .. }, _) => Self::NotASuci,
+            ("plmn" | "mcc" | "mnc", ..) => Self::HomeNetwork,
+            ("routing-indicator", ..) => Self::RoutingIndicator,
+            // A scheme that a GCI or a GLI cannot have.
+            ("protection-scheme", _, Some(1 | 2 | 12..=15)) => Self::NullSchemeRequired,
+            ("protection-scheme", _, Some(scheme @ 3..)) => Self::UnknownScheme(scheme),
+            ("home-network-public-key-identifier", _, Some(identifier)) => {
+                Self::KeyIdentifier(identifier)
+            }
+            ("msin" | "username", ..) => Self::SchemeOutput,
+            ("supi-type", Fault::Range { .. }, Some(kind)) => Self::SupiType(kind),
+            ("supi-type", _, Some(1..)) => Self::SupiTypeMismatch,
+            ("suci" | "supi-format" | "supi-type" | "protection-scheme" | "scheme-output", ..) => {
+                Self::Identity(error)
+            }
             _ => Self::Nai(error),
         }
     }
@@ -289,8 +292,9 @@ fn public_key_len(scheme: ProtectionScheme) -> Option<usize> {
 /// let suci = conceal_imsi(plmn, "0000000001", RoutingIndicator::default(), protection)?;
 /// let identity = suci.to_nas_octets()?;
 ///
-/// // The SIDF reads the mobile identity and chooses its key
-/// let received = Suci::from_nas_octets(&identity)?;
+/// // The SIDF reads the mobile identity and chooses its key. The second value
+/// // lists what was wrong and accepted, such as a spare bit that is set
+/// let (received, _) = Suci::from_nas_octets_tolerant(&identity)?;
 /// assert_eq!(received.protection_scheme(), ProtectionScheme::PROFILE_A);
 /// assert_eq!(received.home_network_public_key_identifier(), 1);
 ///
@@ -301,7 +305,7 @@ fn public_key_len(scheme: ProtectionScheme) -> Option<usize> {
 /// assert_eq!(deconceal(&received, None), Err(SuciError::MissingKey));
 /// let mut changed = identity.clone();
 /// *changed.last_mut().unwrap() ^= 1;
-/// let changed = Suci::from_nas_octets(&changed)?;
+/// let (changed, _) = Suci::from_nas_octets_tolerant(&changed)?;
 /// assert_eq!(deconceal(&changed, Some(&private_key)), Err(SuciError::MacMismatch));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -952,6 +956,71 @@ mod tests {
         }
     }
 
+    /// The strict reader refuses what a receiver accepts, and says what it
+    /// found.
+    #[test]
+    fn the_strict_reader_gives_the_true_reason() {
+        let suci = conceal_imsi(
+            plmn("208", "93"),
+            "0000000001",
+            RoutingIndicator::default(),
+            ecies(27, &public_a()),
+        );
+        let octets = suci.unwrap().to_nas_octets().unwrap();
+        let strict = |octets: &[u8]| SuciError::from(Suci::from_nas_octets(octets).unwrap_err());
+        for (index, octet, text) in [
+            (0, 0x81, "invalid suci: spare bit set in the octet 0x81"),
+            (
+                0,
+                0x41,
+                "invalid supi-format: expected 0 for an IMSI, found 4",
+            ),
+            (
+                6,
+                0xf1,
+                "invalid protection-scheme: spare bit set in the octet 0xf1",
+            ),
+        ] {
+            let mut changed = octets.clone();
+            changed[index] = octet;
+            let error = strict(&changed);
+            assert!(matches!(error, SuciError::Identity(_)), "{error:?}");
+            assert_eq!(error.to_string(), text);
+            // A receiver accepts it
+            let supi = read_suci(&changed).unwrap().deconceal(Some(&private_a()));
+            assert_eq!(supi.unwrap().to_string(), "imsi-208930000000001");
+        }
+
+        // A scheme output of Profile A that is too short, and one that is too long
+        assert_eq!(strict(&octets[..8 + 20]), SuciError::Truncated);
+        let long = strict(&[&octets[..], &[0; 12]].concat());
+        assert_eq!(
+            long.to_string(),
+            "invalid scheme-output: expected 41 to 45 octets, found 57"
+        );
+
+        // The text of a SUCI, which is what a UDM gets
+        let text = |text: &str| SuciError::from(text.parse::<ImsiSuci>().unwrap_err());
+        assert_eq!(text("suci-0-208-93-0-1-27-6141"), SuciError::Truncated);
+        let long = format!("suci-0-208-93-0-1-27-{}", "00".repeat(57));
+        assert_eq!(
+            text(&long).to_string(),
+            "invalid scheme-output: expected 41 to 45 octets, found 57"
+        );
+        assert_eq!(
+            text("suci").to_string(),
+            "invalid suci: expected the form of suci-0-208-93-0-0-0-0000000001"
+        );
+
+        // A SUCI of an IMSI in NAI format has no mobile identity
+        let nai = "type0.rid0.schid0.userid0000000001@5gc.mnc093.mcc208.3gppnetwork.org";
+        let nai: NaiSuci = nai.parse().unwrap();
+        assert_eq!(
+            SuciError::from(nai.to_nas_octets().unwrap_err()).to_string(),
+            "invalid supi-type: expected 1, 2 or 3 (an IMSI needs ImsiSuci), found 0"
+        );
+    }
+
     /// TS 24.501 Table 9.11.3.4.1, NOTE 2.
     #[test]
     fn a_routing_indicator_keeps_each_of_its_digits() {
@@ -1084,14 +1153,14 @@ mod tests {
         }
         assert!(ProtectionScheme::new(15).is_ok());
         assert!(ProtectionScheme::new(16).is_err());
-        // The null scheme where one that conceals was to be is a scheme of no
-        // use there, and not one of the schemes that only the null one replaces
+        // The null scheme where one that conceals was to be
         let plmn = Plmn::new("208", "93").unwrap();
         let null = ProtectionScheme::NULL;
         let error = ImsiSuci::concealed(plmn, RoutingIndicator::default(), null, 1, vec![1]);
         assert_eq!(
-            SuciError::from(error.unwrap_err()),
-            SuciError::UnknownScheme(0)
+            SuciError::from(error.unwrap_err()).to_string(),
+            "invalid protection-scheme: expected 1, 2 or 12 to 15 for a scheme that conceals, \
+             found 0"
         );
     }
 
