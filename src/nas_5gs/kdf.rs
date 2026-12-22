@@ -1063,6 +1063,11 @@ mod tests {
             hex::encode(derive_sor_mac_ausf(&kausf, &[1, 2], 1, Some(&[0xaa, 0xbb])).unwrap()),
             "6fcf7ef205010336dcc5d7877fe3a68b"
         );
+        // Without a list, there is no third parameter
+        assert_eq!(
+            hex::encode(derive_sor_mac_ausf(&kausf, &[1, 2], 1, None).unwrap()),
+            "701f0080ff65e71455a73bd44f4af2f4"
+        );
         assert_eq!(
             hex::encode(derive_sor_mac_ue(&kausf, 1).unwrap()),
             "4a67dd7f904e7c8f668238aa702c4a9f"
@@ -1078,10 +1083,23 @@ mod tests {
         assert!(derive_sor_mac_ue(&kausf, 0).is_err());
         assert!(derive_upu_mac_ue(&kausf, 0).is_err());
         let kn3iwf = KN3iwf::new(&key);
-        assert_eq!(
-            hex::encode(derive_tnap_usage_key(&kn3iwf, TnapKeyUsage::Ipsec).as_octets()),
-            "c25821c31c7451e77c344846cde14d9fdc7bab10b9151415aa5f3461dad781a3"
-        );
+        for (usage, expected) in [
+            (
+                TnapKeyUsage::Ipsec,
+                "c25821c31c7451e77c344846cde14d9fdc7bab10b9151415aa5f3461dad781a3",
+            ),
+            (
+                TnapKeyUsage::Tnap,
+                "e48d2dc6124f0e92b6555b56e2c6557ff0cd734c9297a15f41a92a15409713df",
+            ),
+            (
+                TnapKeyUsage::FastTransition,
+                "495d8c0b61d9f987497bc6b0f71f5f18fd7314a9601bbb9a051c780d77164757",
+            ),
+        ] {
+            let key = derive_tnap_usage_key(&kn3iwf, usage);
+            assert_eq!(hex::encode(key.as_octets()), expected);
+        }
         for (donor, node, expected) in [
             (
                 "192.0.2.1",
