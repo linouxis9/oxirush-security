@@ -1,8 +1,8 @@
 # Benchmarks
 
-The time of one call. Measured on 2026-11-15 at 39b3491 on one core of an Intel Xeon E5-2680
-v4 (2.4 GHz, a KVM guest) with Linux 7.0 and Rust 1.100.0. Each figure is the median of ten
-runs, unless a section says otherwise.
+The time of one call. Measured with 0.5.0 (39b3491) on 2026-11-15, on one core of an Intel
+Xeon E5-2680 v4 (2.4 GHz, a KVM guest) with Linux 7.0 and Rust 1.100.0. Each figure is the
+median of ten runs, unless a section says otherwise.
 
 ## Run
 
@@ -11,7 +11,6 @@ cargo bench --bench algorithms                # one message
 cargo bench --bench algorithms -- 128-EEA2    # one algorithm
 cargo bench --bench batch -- 16x64            # 16 messages of 64 octets
 cargo bench --bench milenage                  # MILENAGE
-cargo bench --bench version_0_2               # version 0.2.0 of this crate
 
 # Profile one benchmark for ten seconds
 cargo bench --bench algorithms -- --profile-time 10 cipher/128-EEA1/1500
@@ -22,14 +21,14 @@ With `PROFILE=flamegraph`, the profile is `flamegraph.svg` in the same directory
 
 ## One message
 
-| | 64 octets | 1,500 octets | scalar code, 64 | scalar code, 1,500 | 0.2.0, 64 | 0.2.0, 1,500 |
-|---|---|---|---|---|---|---|
-| 128-EEA1, 128-NEA1 (SNOW 3G) | 0.81 µs | 5.3 µs | 3.6 µs | 28.9 µs | 1.0 µs | 9.7 µs |
-| 128-EEA2, 128-NEA2 (AES-CTR) | 0.18 µs | 0.66 µs | 0.45 µs | 1.3 µs | 0.28 µs | 4.3 µs |
-| 128-EEA3, 128-NEA3 (ZUC) | 0.89 µs | 6.1 µs | 2.6 µs | 20.3 µs | 1.0 µs | 9.8 µs |
-| 128-EIA1, 128-NIA1 (SNOW 3G) | 0.70 µs | 0.88 µs | 3.1 µs | 7.8 µs | 1.4 µs | 15.1 µs |
-| 128-EIA2, 128-NIA2 (AES-CMAC) | 0.34 µs | 2.6 µs | 0.52 µs | 3.2 µs | 0.40 µs | 3.6 µs |
-| 128-EIA3, 128-NIA3 (ZUC) | 0.97 µs | 6.6 µs | 2.9 µs | 24.7 µs | 2.0 µs | 70.2 µs |
+| | 64 octets | 1,500 octets | scalar code, 64 | scalar code, 1,500 |
+|---|---|---|---|---|
+| 128-EEA1, 128-NEA1 (SNOW 3G) | 0.81 µs | 5.3 µs | 3.6 µs | 28.9 µs |
+| 128-EEA2, 128-NEA2 (AES-CTR) | 0.18 µs | 0.66 µs | 0.45 µs | 1.3 µs |
+| 128-EEA3, 128-NEA3 (ZUC) | 0.89 µs | 6.1 µs | 2.6 µs | 20.3 µs |
+| 128-EIA1, 128-NIA1 (SNOW 3G) | 0.70 µs | 0.88 µs | 3.1 µs | 7.8 µs |
+| 128-EIA2, 128-NIA2 (AES-CMAC) | 0.34 µs | 2.6 µs | 0.52 µs | 3.2 µs |
+| 128-EIA3, 128-NIA3 (ZUC) | 0.97 µs | 6.6 µs | 2.9 µs | 24.7 µs |
 
 "Scalar code" is what a processor without the vector instructions of this crate runs. The
 `aes` crate still finds the AES instructions here. Measure it with:
