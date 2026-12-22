@@ -13,7 +13,7 @@ fuzz_target!(|bytes: &[u8]| {
     // octets, but for the spare bit of the first
     let kind = bytes.first().map(|&first| MobileIdentityType5gs::of(first));
     if let Ok((guti, _)) = Guti5g::from_nas_octets_tolerant(bytes) {
-        assert_eq!(kind, Some(Ok(MobileIdentityType5gs::Guti)));
+        assert_eq!(kind, Some(MobileIdentityType5gs::Guti));
         let octets = guti.to_nas_octets();
         assert_eq!((octets[0], &octets[1..]), (0xf2, &bytes[1..]));
         let (plmn, region) = (guti.plmn(), guti.amf_region_id());
@@ -22,7 +22,7 @@ fuzz_target!(|bytes: &[u8]| {
         assert_eq!(STmsi5g::new(set, pointer, tmsi), Ok(guti.s_tmsi()));
     }
     if let Ok((s_tmsi, _)) = STmsi5g::from_nas_octets_tolerant(bytes) {
-        assert_eq!(kind, Some(Ok(MobileIdentityType5gs::STmsi)));
+        assert_eq!(kind, Some(MobileIdentityType5gs::STmsi));
         let octets = s_tmsi.to_nas_octets();
         assert_eq!((octets[0], &octets[1..]), (0xf4, &bytes[1..]));
     }
