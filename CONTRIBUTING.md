@@ -19,7 +19,13 @@ The repository has three more test programs:
 | [`leftovers/`](leftovers/README.md) | No key stays on the stack, in a register or in freed heap after a call, on x86-64 |
 | [`emulated-aarch64/`](emulated-aarch64/README.md) | The AArch64 code gives the right values and leaves no key |
 
-Run `leftovers/` after a change of code that uses a key.
+Before a push, also run `leftovers/` on x86-64 Linux:
+
+```sh
+(cd leftovers && cargo run --release)
+```
+
+It fails if a key stays in memory, and if a new public function has no case.
 
 ## Examples
 
