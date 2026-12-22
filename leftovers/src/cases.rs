@@ -1059,6 +1059,16 @@ fn derivations(cases: &mut Cases) {
             [198, 51, 100, 2].into(),
         )
     );
+    let ksn = kept(nas_5gs::KSn::new(&key(0xcc)));
+    of!(
+        "nas_5gs::derive_kiab, from KSN",
+        ksn,
+        nas_5gs::derive_kiab(
+            black_box(ksn),
+            [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1].into(),
+            [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2].into(),
+        )
+    );
     of!(
         "nas_5gs::derive_kasme_srvcc",
         kamf,
@@ -1930,7 +1940,7 @@ fn suci(cases: &mut Cases) {
 /// no key, and those that make a job, move its result or return a part of a
 /// value.
 const WITHOUT_A_KEY: &str = "
-    AccessKeyCount::get Bearer::get Bearer::new NasCount::estimate
+    AccessKeyCount::get Bearer::get Bearer::new Count::get NasCount::estimate
     NasCount::estimate_from_low_bits NasCount::from_parts NasCount::get
     NasCount::new NasCount::next NasCount::overflow NasCount::sequence_number
     NasCount::wrapping_estimate NasCount::wrapping_estimate_from_low_bits
