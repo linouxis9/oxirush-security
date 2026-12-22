@@ -55,7 +55,7 @@ pub(crate) mod depth {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[cfg(feature = "batch")]
     pub(crate) const LANES: usize = 18432;
-    // Words of keystream, or a comparison.
+    // Words of keystream, a comparison, or a key that becomes another type.
     pub(crate) const WORDS: usize = 1536;
     // One HMAC-SHA-256.
     pub(crate) const DERIVATION: usize = 4096;

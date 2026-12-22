@@ -5,7 +5,8 @@ then looks for the key, and for values computed from it, on the stack, in the re
 and in the heap that the operation frees.
 
 It fails if a public function of the crate has no case and is not in its list
-of functions without a key (`WITHOUT_A_KEY` in `src/cases.rs`).
+of functions without a key (`WITHOUT_A_KEY` in `src/cases.rs`). The conversion of a key
+into another type also needs a case.
 
 ## Run
 
@@ -75,7 +76,7 @@ measured:
 | One message of SNOW 3G or ZUC, a new generator | 4096 | 1872 | 1928 |
 | A derivation | 4096 | 1700 | 1336 |
 | What goes through the `aes` crate: AES without its instructions, a new keyed context, the messages of a batch one after the other, MILENAGE without the AES instructions | 8192 on x86, 6144 elsewhere | 2992, and 3968 by the frames of the code for AVX-512F | 1760 |
-| Words of a generator, a comparison | 1536 | 736 | 400 |
+| Words of a generator, a comparison, a key that becomes another type | 1536 | 736 | 400 |
 | SUCI | 12288 | 5761 | not in the program |
 | Several messages side by side, the MILENAGE of several subscribers side by side | 18432 | 8000 | 8304 |
 

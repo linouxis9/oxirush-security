@@ -18,6 +18,8 @@
 //! The keys of EPS, each with its own type.
 
 use crate::common::keys::{algorithm_keys, key};
+use crate::common::wipe;
+use crate::nas_5gs::{KGnb, KSn};
 
 key! {
     /// KASME, the key of the MME.
@@ -92,15 +94,15 @@ algorithm_keys!(IntegrityKey: KNasInt, KRrcInt, KUpInt);
 algorithm_keys!(CipheringKey: KNasEnc, KRrcEnc, KUpEnc);
 
 // An ng-eNB derives its RRC and user plane keys as an eNB does.
-impl From<&crate::nas_5gs::KGnb> for KEnb {
-    fn from(key: &crate::nas_5gs::KGnb) -> Self {
-        Self::new(key.as_octets())
+impl From<&KGnb> for KEnb {
+    fn from(key: &KGnb) -> Self {
+        wipe::words(|| Self::new(key.as_octets()))
     }
 }
 
-impl From<&crate::nas_5gs::KSn> for KEnb {
-    fn from(key: &crate::nas_5gs::KSn) -> Self {
-        Self::new(key.as_octets())
+impl From<&KSn> for KEnb {
+    fn from(key: &KSn) -> Self {
+        wipe::words(|| Self::new(key.as_octets()))
     }
 }
 

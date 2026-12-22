@@ -94,8 +94,8 @@
 //! - A key, a context or a response that you move leaves its octets at the old
 //!   address, on the stack or in the heap. `?`, `unwrap` and a `Vec` that grows
 //!   also move. Create it where it stays and pass references, or use [`wiped`].
-//! - `new`, `from`, `from_slice` and `clone` of a key copy its octets and clear
-//!   nothing, and so does `clone` of a context or a `Milenage`. Call them inside
+//! - `new`, `from_slice` and `clone` of a key copy its octets and clear nothing,
+//!   and so does `clone` of a context or a `Milenage`. Call them inside
 //!   [`wiped`] if the stack matters.
 //! - The crate clears a fixed depth of the stack, at least twice what was
 //!   measured. Another processor, compiler or dependency can use more.

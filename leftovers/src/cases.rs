@@ -1151,6 +1151,27 @@ fn derivations(cases: &mut Cases) {
         kasme,
         nas_eps::derive_kenb(black_box(kasme), count)
     );
+    // The key of an ng-eNB, for the derivations of an eNB
+    cases.add(
+        "nas_eps::KEnb::from(&KGnb)",
+        1,
+        vec![secret("the key", kgnb.as_octets())],
+        move || {
+            crate::here();
+            let value = spare(nas_eps::KEnb::from(black_box(kgnb)));
+            crate::owned(&value);
+        },
+    );
+    cases.add(
+        "nas_eps::KEnb::from(&KSn)",
+        1,
+        vec![secret("the key", ksn.as_octets())],
+        move || {
+            crate::here();
+            let value = spare(nas_eps::KEnb::from(black_box(ksn)));
+            crate::owned(&value);
+        },
+    );
     of!(
         "nas_eps::derive_nh",
         kasme,
@@ -1967,7 +1988,8 @@ const WITHOUT_A_KEY: &str = "
     cleared narrow scalar unwiped";
 
 /// Returns the public functions of the crate that no case names, and that
-/// [`WITHOUT_A_KEY`] does not list. A method goes by `Type::method`.
+/// [`WITHOUT_A_KEY`] does not list. A method goes by `Type::method`, and a
+/// conversion from a reference, as those of keys are, by `Type::from(&Source)`.
 pub fn missing(cases: &[Case]) -> Vec<String> {
     let mut sources = vec![std::path::PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -1988,6 +2010,17 @@ pub fn missing(cases: &[Case]) -> Vec<String> {
                 of = named.unwrap_or("").split('<').next().unwrap_or("");
             } else if line == "}" {
                 of = "";
+            }
+            // The type of the source without its path
+            if let Some((source, _)) = line
+                .strip_prefix("impl From<&")
+                .and_then(|header| header.split_once("> for "))
+            {
+                let source = source.rsplit("::").next().unwrap_or("");
+                let name = format!("{of}::from(&{source})");
+                if !cases.iter().any(|case| case.name.contains(&name)) {
+                    missing.push(name);
+                }
             }
             let declared = line.trim_start().replace("const fn ", "fn ");
             let Some(rest) = declared.strip_prefix("pub fn ") else {
