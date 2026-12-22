@@ -6,7 +6,7 @@
 #   benches/compare/compare.sh [core]
 #
 # The others are fetched at the versions that this directory pins: Cargo
-# fetches the milenage crate 0.3.1 and 0.1.6, zuc 0.4.1, cryptography-rs
+# fetches the milenage crate 0.3.1, zuc 0.4.1, cryptography-rs
 # 0.9.1 and the RustCrypto aes, ctr and cmac (Cargo.toml), go fetches
 # free5GC's nas v1.3.1 and util v1.4.0 (free5gc/go.mod), git fetches Open5GS
 # v2.8.0 and meson builds its libraries of NAS security. They are kept in
@@ -60,7 +60,7 @@ program() {
 name() { # implementation case
 	case $1:$2 in
 	oxirush-security:*) echo "oxirush-security" ;;
-	milenage-*) echo "milenage $(echo $1 | cut -d- -f2)" ;;
+	milenage:*) echo "milenage 0.3.1" ;;
 	zuc:*) echo "zuc 0.4.1" ;;
 	cryptography-rs:nea1) echo "cryptography-rs 0.9.1, Snow3g" ;;
 	cryptography-rs-ct:nea1) echo "cryptography-rs 0.9.1, Snow3gCt" ;;
@@ -75,7 +75,7 @@ name() { # implementation case
 }
 implementations() { # case
 	case $1 in
-	av) echo "oxirush-security milenage-0.3.1 milenage-0.1.6 open5gs free5gc" ;;
+	av) echo "oxirush-security milenage open5gs free5gc" ;;
 	nea1) echo "oxirush-security cryptography-rs cryptography-rs-ct open5gs free5gc" ;;
 	nea2 | nia2) echo "oxirush-security rustcrypto open5gs free5gc" ;;
 	nea3) echo "oxirush-security zuc cryptography-rs cryptography-rs-ct open5gs free5gc" ;;

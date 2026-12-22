@@ -15,7 +15,7 @@
    limitations under the License.
 */
 
-//! MILENAGE for one or several subscribers, beside the `milenage` crate 0.1.6.
+//! MILENAGE for one or several subscribers, beside the `milenage` crate 0.3.1.
 //!
 //! ```sh
 //! cargo bench --bench milenage                  # every case
@@ -89,10 +89,10 @@ fn oxirush(criterion: &mut Criterion) {
 
 /// The same with the `milenage` crate: the AUTN and the AUTS from its
 /// functions, as its users write them.
-fn milenage_0_1_6(criterion: &mut Criterion) {
-    let mut group = criterion.benchmark_group("milenage/milenage-0.1.6");
+fn milenage_crate(criterion: &mut Criterion) {
+    let mut group = criterion.benchmark_group("milenage/milenage-0.3.1");
     group.bench_function("opc", |bencher| {
-        bencher.iter(|| milenage::Milenage::new_with_op(black_box(K), OP).opc)
+        bencher.iter(|| *milenage::Milenage::new_with_op(black_box(K), OP).opc())
     });
     group.bench_function("f1", |bencher| {
         bencher.iter(|| milenage::Milenage::new_with_opc(black_box(K), OPC).f1(&RAND, &SQN, &AMF))
@@ -208,7 +208,7 @@ fn configuration() -> Criterion {
 criterion_group! {
     name = benches;
     config = configuration();
-    targets = oxirush, milenage_0_1_6, batches
+    targets = oxirush, milenage_crate, batches
 }
 
 /// The benchmarks, on the code of a processor without the AES

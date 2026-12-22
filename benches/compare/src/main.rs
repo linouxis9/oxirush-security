@@ -155,37 +155,25 @@ fn oxirush_security(case: &str, iterations: u64) -> bool {
     true
 }
 
-/// An authentication vector of a `milenage` crate: f1 and f2345, and the
+/// An authentication vector of the `milenage` crate: f1 and f2345, and the
 /// AUTN that SQN ⊕ AK, AMF and MAC-A make.
-macro_rules! milenage_vector {
-    ($krate:ident) => {
-        || {
-            let mut subscriber = $krate::Milenage::new_with_opc(K, OPC);
-            let mac_a = subscriber.f1(&RAND, &SQN, &AMF);
-            let (res, ck, ik, ak) = subscriber.f2345(&RAND);
-            let mut autn = [0; 16];
-            for (at, octet) in autn[..6].iter_mut().enumerate() {
-                *octet = SQN[at] ^ ak[at];
-            }
-            autn[6..8].copy_from_slice(&AMF);
-            autn[8..].copy_from_slice(&mac_a);
-            (res, ck, ik, autn)
+fn milenage_crate(case: &str, iterations: u64) -> bool {
+    if case != "av" {
+        return false;
+    }
+    timed(iterations, || {
+        let mut subscriber = milenage::Milenage::new_with_opc(K, OPC);
+        let mac_a = subscriber.f1(&RAND, &SQN, &AMF);
+        let (res, ck, ik, ak) = subscriber.f2345(&RAND);
+        let mut autn = [0; 16];
+        for (at, octet) in autn[..6].iter_mut().enumerate() {
+            *octet = SQN[at] ^ ak[at];
         }
-    };
-}
-
-fn milenage_0_3(case: &str, iterations: u64) -> bool {
-    case == "av" && {
-        timed(iterations, milenage_vector!(milenage));
-        true
-    }
-}
-
-fn milenage_0_1(case: &str, iterations: u64) -> bool {
-    case == "av" && {
-        timed(iterations, milenage_vector!(milenage_0_1));
-        true
-    }
+        autn[6..8].copy_from_slice(&AMF);
+        autn[8..].copy_from_slice(&mac_a);
+        (res, ck, ik, autn)
+    });
+    true
 }
 
 fn zuc_crate(case: &str, iterations: u64) -> bool {
@@ -256,8 +244,7 @@ fn main() {
     let iterations = iterations.parse().expect("a number of iterations");
     let done = match implementation.as_str() {
         "oxirush-security" => oxirush_security(case, iterations),
-        "milenage-0.3.1" => milenage_0_3(case, iterations),
-        "milenage-0.1.6" => milenage_0_1(case, iterations),
+        "milenage" => milenage_crate(case, iterations),
         "zuc" => zuc_crate(case, iterations),
         "cryptography-rs" => cryptography_rs(case, iterations, false),
         "cryptography-rs-ct" => cryptography_rs(case, iterations, true),

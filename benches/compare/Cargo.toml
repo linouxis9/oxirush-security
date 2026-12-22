@@ -12,7 +12,6 @@ license = "Apache-2.0"
 [dependencies]
 oxirush-security = { path = "../.." }
 milenage = "=0.3.1"
-milenage-0-1 = { package = "milenage", version = "=0.1.6" }
 zuc = "=0.4.1"
 cryptography-rs = "=0.9.1"
 aes = "=0.9.4"
