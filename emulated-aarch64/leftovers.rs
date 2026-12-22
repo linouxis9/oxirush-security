@@ -30,8 +30,9 @@ use oxirush_security::batch::{self, CipherJob, MacJob, VectorJob};
 use oxirush_security::identity::Algorithm;
 use oxirush_security::milenage::{Amf, K, Milenage, Opc, Sqn};
 use oxirush_security::nas_5gs::{
-    KAmf, KNasEnc, KNasInt, NasConnection, derive_knas_int, nas_cipher, nas_mac,
+    KAmf, KGnb, KNasEnc, KNasInt, NasConnection, derive_knas_int, nas_cipher, nas_mac,
 };
+use oxirush_security::nas_eps::KEnb;
 use oxirush_security::{
     Autn, Bearer, CipheringContext, Direction, IntegrityContext, NasCount, Rand, Snow3G, Zuc,
     constant_time_eq,
@@ -59,7 +60,8 @@ pub const fn key_of(index: usize) -> [u8; 16] {
     key
 }
 
-/// KAMF, from which a NAS key is derived.
+/// KAMF, from which a NAS key is derived. The KgNB that becomes a KeNB has
+/// the same octets.
 pub const KAMF: [u8; 32] = {
     let mut key = [0u8; 32];
     let mut at = 0;
@@ -91,6 +93,7 @@ static MILENAGE_AMF_: Amf = Amf::new(&MILENAGE_AMF);
 static ENC: KNasEnc = KNasEnc::new(&KEY);
 static INT: KNasInt = KNasInt::new(&KEY);
 static K_AMF: KAmf = KAmf::new(&KAMF);
+static K_GNB: KGnb = KGnb::new(&KAMF);
 static ENCS: [KNasEnc; MESSAGES] = [
     KNasEnc::new(&key_of(0)),
     KNasEnc::new(&key_of(1)),
@@ -131,6 +134,8 @@ pub enum Kind {
     Derivation,
     /// A comparison of [`KEY`] with itself.
     Comparison,
+    /// A key with the octets of [`KAMF`] that becomes a key of another type.
+    Conversion,
     /// MILENAGE with [`MILENAGE_K`] and [`MILENAGE_OPC`] for
     /// [`MILENAGE_RAND`], with the AMF of the challenge or, for an AUTS,
     /// zeros.
@@ -140,7 +145,7 @@ pub enum Kind {
 }
 
 /// The operations: their names, and what they are.
-pub const CASES: [(&str, Kind); 26] = [
+pub const CASES: [(&str, Kind); 27] = [
     ("nas_cipher 128-NEA1, 64 octets", Kind::Ciphering(0)),
     ("nas_cipher 128-NEA2, 64 octets", Kind::Ciphering(1)),
     ("nas_cipher 128-NEA3, 64 octets", Kind::Ciphering(2)),
@@ -188,6 +193,7 @@ pub const CASES: [(&str, Kind); 26] = [
         "batch::authentication_vectors of 9",
         Kind::Milenage { auts: false },
     ),
+    ("KEnb::from a KGnb", Kind::Conversion),
 ];
 
 /// What the operations take, and where their values go: in the memory of
@@ -414,6 +420,7 @@ impl Prepared {
                 }
                 None => u64::MAX,
             },
+            26 => self.keep(&ManuallyDrop::new(KEnb::from(&K_GNB))),
             _ => u64::MAX,
         }
     }

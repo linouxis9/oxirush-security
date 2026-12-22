@@ -381,6 +381,10 @@ fn secrets_of(kind: Kind) -> Vec<Secret> {
             values::hmac_secrets("KAMF", &leftovers::KAMF, &s)
         }
         Kind::Comparison => vec![values::secret("the key", &key)],
+        Kind::Conversion => vec![
+            values::secret("the key, first half", &leftovers::KAMF[..16]),
+            values::secret("the key, second half", &leftovers::KAMF[16..]),
+        ],
         Kind::Milenage { auts } => {
             let amf = if auts {
                 [0; 2]

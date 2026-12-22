@@ -27,7 +27,7 @@ processor, and in the code of your own processor. The results must be the same.
 
 ## Leftovers
 
-The program then checks what 26 operations leave on the stack and in the registers X0 to
+The program then checks what 27 operations leave on the stack and in the registers X0 to
 X17 and V0 to V31, as [`leftovers/`](../leftovers/README.md) does on x86-64:
 
 ```text
