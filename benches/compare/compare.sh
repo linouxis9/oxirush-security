@@ -7,8 +7,8 @@
 #
 # The others are fetched at the versions that this directory pins: Cargo
 # fetches the milenage crate 0.3.1 and 0.1.6, zuc 0.4.1, cryptography-rs
-# 0.8.0 and the RustCrypto aes, ctr and cmac (Cargo.toml), go fetches
-# free5GC's nas v1.2.3 and util v1.3.2 (free5gc/go.mod), git fetches Open5GS
+# 0.9.1 and the RustCrypto aes, ctr and cmac (Cargo.toml), go fetches
+# free5GC's nas v1.3.1 and util v1.4.0 (free5gc/go.mod), git fetches Open5GS
 # v2.8.0 and meson builds its libraries of NAS security. They are kept in
 # target/compare beside this script, or under CARGO_TARGET_DIR.
 #
@@ -62,15 +62,15 @@ name() { # implementation case
 	oxirush-security:*) echo "oxirush-security" ;;
 	milenage-*) echo "milenage $(echo $1 | cut -d- -f2)" ;;
 	zuc:*) echo "zuc 0.4.1" ;;
-	cryptography-rs:nea1) echo "cryptography-rs 0.8.0, Snow3g" ;;
-	cryptography-rs-ct:nea1) echo "cryptography-rs 0.8.0, Snow3gCt" ;;
-	cryptography-rs:nea3) echo "cryptography-rs 0.8.0, Zuc128" ;;
-	cryptography-rs-ct:nea3) echo "cryptography-rs 0.8.0, Zuc128Ct" ;;
-	rustcrypto:nea2) echo "aes 0.8.4, ctr 0.9.2" ;;
-	rustcrypto:nia2) echo "aes 0.8.4, cmac 0.7.2" ;;
+	cryptography-rs:nea1) echo "cryptography-rs 0.9.1, Snow3g" ;;
+	cryptography-rs-ct:nea1) echo "cryptography-rs 0.9.1, Snow3gCt" ;;
+	cryptography-rs:nea3) echo "cryptography-rs 0.9.1, Zuc128" ;;
+	cryptography-rs-ct:nea3) echo "cryptography-rs 0.9.1, Zuc128Ct" ;;
+	rustcrypto:nea2) echo "aes 0.9.4, ctr 0.10.1" ;;
+	rustcrypto:nia2) echo "aes 0.9.4, cmac 0.8.0" ;;
 	open5gs:*) echo "Open5GS v2.8.0" ;;
-	free5gc:av) echo "free5GC util v1.3.2" ;;
-	free5gc:*) echo "free5GC nas v1.2.3" ;;
+	free5gc:av) echo "free5GC util v1.4.0" ;;
+	free5gc:*) echo "free5GC nas v1.3.1" ;;
 	esac
 }
 implementations() { # case

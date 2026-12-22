@@ -225,7 +225,7 @@ fn cryptography_rs(case: &str, iterations: u64, constant_time: bool) -> bool {
 /// the message (B.2.3).
 fn rustcrypto(case: &str, iterations: u64) -> bool {
     use aes::Aes128;
-    use cmac::Mac;
+    use cmac::{KeyInit, Mac};
     use ctr::cipher::{KeyIvInit, StreamCipher};
     let mut data = vec![0x5a_u8; LENGTH];
     let mut iv = [0u8; 16];
@@ -236,7 +236,7 @@ fn rustcrypto(case: &str, iterations: u64) -> bool {
             ctr::Ctr128BE::<Aes128>::new(&KEY.into(), &iv.into()).apply_keystream(&mut data)
         }),
         "nia2" => timed(iterations, || {
-            let mut mac = <cmac::Cmac<Aes128> as Mac>::new(&KEY.into());
+            let mut mac = <cmac::Cmac<Aes128> as KeyInit>::new(&KEY.into());
             mac.update(&iv[..8]);
             mac.update(&data);
             let tag = mac.finalize().into_bytes();
