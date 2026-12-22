@@ -128,9 +128,9 @@
 //! Rust 1.98.1 on an AMD Ryzen 7 5800X3D (x86-64), rounded up. Leave room for
 //! your own frames.
 //!
-//! Most of it is the clearing, which costs about 0.1 µs for each call. To turn
-//! the clearing off for a whole program, build with
-//! `RUSTFLAGS="--cfg oxirush_security_unwiped"`. Keys are still wiped.
+//! Most of it is the clearing, which costs less than 0.1 µs for each call and up
+//! to 0.3 µs for a batch. To turn the clearing off for a whole program, build
+//! with `RUSTFLAGS="--cfg oxirush_security_unwiped"`. Keys are still wiped.
 //!
 //! # Features
 //!

@@ -568,19 +568,23 @@ how to turn the clearing off.
 
 ## Performance
 
-| Operation | This crate | Closest Rust crate | Open5GS v2.8.0 | free5GC (util v1.3.2, nas v1.2.3) |
+| Operation | This crate | Closest Rust crate | Open5GS v2.8.0 | free5GC (util v1.4.0, nas v1.3.1) |
 |---|---|---|---|---|
-| MILENAGE, an authentication vector | 294 ns | milenage 0.1.6: 2.0× slower | 2.5× slower | 4.5× slower |
-| 128-NEA1 (SNOW 3G), 1,500 octets | 5.4 µs | cryptography-rs 0.8.0: 1.2× slower | about the same | 200× slower |
-| 128-NEA2 (AES-CTR), 1,500 octets | 660 ns | aes 0.8.4 and ctr: about the same | 11× slower | 1.9× slower |
-| 128-NEA3 (ZUC), 1,500 octets | 6.1 µs | zuc 0.4.1: about the same | 2.2× slower | 3.6× slower |
-| 128-NIA1 (SNOW 3G), 1,500 octets | 876 ns | none | 1,200× slower | 1,100× slower |
-| 128-NIA2 (AES-CMAC), 1,500 octets | 2.6 µs | aes 0.8.4 and cmac: about the same | 2.6× slower | 1.6× slower |
-| 128-NIA3 (ZUC), 1,500 octets | 6.5 µs | zuc 0.4.1: 1.7× slower | 9.6× slower | 9.2× slower |
+| MILENAGE, an authentication vector | 253 ns | milenage 0.3.1: 2.0× slower | 2.9× slower | 5.2× slower |
+| 128-NEA1 (SNOW 3G), 1,500 octets | 5.3 µs | cryptography-rs 0.9.1: 1.2× slower | about the same | 210× slower |
+| 128-NEA2 (AES-CTR), 1,500 octets | 588 ns | aes 0.9.4 and ctr: about the same | 12× slower | 2.0× slower |
+| 128-NEA3 (ZUC), 1,500 octets | 6.0 µs | zuc 0.4.1: about the same | 2.3× slower | 3.6× slower |
+| 128-NIA1 (SNOW 3G), 1,500 octets | 819 ns | none | 1,300× slower | 1,000× slower |
+| 128-NIA2 (AES-CMAC), 1,500 octets | 2.5 µs | aes 0.9.4 and cmac: about the same | 2.6× slower | 1.7× slower |
+| 128-NIA3 (ZUC), 1,500 octets | 6.5 µs | zuc 0.4.1: 1.6× slower | 9.5× slower | 9.1× slower |
 
-Measured with 0.5.0 on one core of an Intel Xeon E5-2680 v4 with Rust 1.100. "About the
-same" means a difference within 10 % or within the noise. [benches/](benches/README.md) has
-all the figures and the commands.
+Measured with 0.6.0 on one core of an Intel Xeon E5-2680 v4 with Rust 1.100.
+[benches/](benches/README.md) has all the figures and the commands.
+
+- "About the same" means a difference within 10 %. Open5GS takes 9 % less time for 128-NEA1,
+  zuc 7 % less for 128-NEA3, and aes with ctr 4 % less for 128-NEA2.
+- For 128-NIA1, Open5GS and free5GC multiply bit by bit. This crate uses an instruction of the
+  processor.
 
 ## Tests
 
