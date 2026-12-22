@@ -17,7 +17,7 @@
 
 //! The error type of the crate.
 
-/// The error of the functions of this crate.
+/// The error of the functions of oxirush-security.
 ///
 /// The SUCI functions return [`SuciError`](crate::nas_5gs::SuciError).
 #[non_exhaustive]
@@ -39,8 +39,8 @@ pub enum SecurityError {
     InvalidParameter(&'static str),
     /// An identity is not valid.
     ///
-    /// No function returns this. It is for a `?` of your own on an error of
-    /// [`identity`](crate::identity), such as that of
+    /// No function of oxirush-security returns this. It is for a `?` of your own
+    /// on an error of [`identity`](crate::identity), such as that of
     /// [`Algorithm::try_from`](crate::identity::Algorithm).
     Identity(oxirush_utils::identity::Error),
     /// A parameter of a key derivation is too long for its two-octet length.

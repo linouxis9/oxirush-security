@@ -107,8 +107,8 @@ impl From<Bearer> for u8 {
 /// It is the 16-bit NAS overflow counter, then the 8-bit NAS sequence number. A
 /// message carries the sequence number only.
 ///
-/// The crate keeps no NAS COUNT. Keep one for each direction of a security
-/// context, and in 5GS for each access:
+/// oxirush-security keeps no NAS COUNT: keep one for each direction of a
+/// security context, and in 5GS for each access:
 ///
 /// - A sender uses its COUNT for a message, then keeps [`next`](Self::next).
 /// - A receiver calls [`estimate`](Self::estimate) on the lowest COUNT that it
