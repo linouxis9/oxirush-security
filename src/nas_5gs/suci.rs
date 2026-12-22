@@ -1063,8 +1063,12 @@ mod tests {
         }
         // A field of the NAI format, with what oxirush-utils says of it
         assert_eq!(
-            SuciError::from(NaiSuci::parse("type1.rid0.schid1.hnkey1.ecckey00@a.b").unwrap_err())
-                .to_string(),
+            SuciError::from(
+                "type1.rid0.schid1.hnkey1.ecckey00@a.b"
+                    .parse::<NaiSuci>()
+                    .unwrap_err()
+            )
+            .to_string(),
             "invalid ecckey: expected 32 octets for profile A or 33 for profile B"
         );
         fn is_an_error<T: core::error::Error + Send + Sync + Copy + 'static>() {}

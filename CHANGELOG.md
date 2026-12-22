@@ -81,6 +81,7 @@ If you cannot change the version yet:
 | `Err(SecurityError::OutOfRange { .. })` of `estimate_from_low_bits` | `Err(SecurityError::InvalidParameter(_))` |
 | `Err(SuciError::Identity)` | `Err(SuciError::Identity(error))` |
 | `Err(SuciError::InvalidKey)` of a key of a wrong length | `Err(SuciError::InvalidKeyLength { .. })` |
+| `Supi::parse(text)?`, `NaiSuci::parse(text)?` | `text.parse::<Supi>()?`, `text.parse::<NaiSuci>()?` |
 | `Imei::from_nas_octets_tolerant(3, octets)?.0` | `Imei::from_nas_octets(3, octets)?` |
 | `format!("5G:mnc{mnc:0>3}.mcc{mcc}.3gppnetwork.org")` | `serving_network_name(plmn)` (the old text still works) |
 

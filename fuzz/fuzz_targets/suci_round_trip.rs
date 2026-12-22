@@ -93,7 +93,7 @@ fuzz_target!(|bytes: &[u8]| {
                 .to_nai()
                 .expect("an IMSI in the NAI format")
                 .to_string();
-            let nai = NaiSuci::parse(&text).expect("a SUCI that was written");
+            let nai = text.parse::<NaiSuci>().expect("a SUCI that was written");
             assert_eq!(
                 (nai.clear(), nai.concealed_output()),
                 (imsi.msin(), imsi.concealed_output())
@@ -125,7 +125,7 @@ fuzz_target!(|bytes: &[u8]| {
             None => assert_eq!(scheme, ProtectionScheme::NULL),
         }
         let text = suci.to_nai().expect("a NAI").to_string();
-        assert_eq!(NaiSuci::parse(&text).map(Suci::Nai).as_ref(), Ok(&suci));
+        assert_eq!(text.parse::<NaiSuci>().map(Suci::Nai).as_ref(), Ok(&suci));
         let identity = suci.to_nas_octets().expect("a network specific identifier");
         assert_eq!(Suci::from_nas_octets(&identity).as_ref(), Ok(&suci));
         assert_eq!(deconceal(&suci, *private).as_ref(), Ok(&supi));

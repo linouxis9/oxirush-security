@@ -64,11 +64,11 @@ fuzz_target!(|bytes: &[u8]| {
     // A SUCI in the NAI format: what is read is written as a text that
     // reads as the same SUCI
     if let Ok(text) = std::str::from_utf8(bytes)
-        && let Ok(nai) = NaiSuci::parse(text)
+        && let Ok(nai) = text.parse::<NaiSuci>()
     {
         let suci = Suci::Nai(nai);
         let again = suci.to_nai().expect("a NAI").to_string();
-        assert_eq!(NaiSuci::parse(&again).map(Suci::Nai).as_ref(), Ok(&suci));
+        assert_eq!(again.parse::<NaiSuci>().map(Suci::Nai).as_ref(), Ok(&suci));
         let _ = suci.to_string();
         deconceal_each(&suci);
     }

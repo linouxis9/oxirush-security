@@ -1300,7 +1300,7 @@ mod tests {
         let kamf = "1df794e8213a60c9a9c80e4eb0d6132f86275620f455b323832d859dda7d7dfb";
         for supi in [
             Supi::imsi("274012001002086").unwrap(),
-            Supi::parse("imsi-274012001002086").unwrap(),
+            "imsi-274012001002086".parse::<Supi>().unwrap(),
         ] {
             assert_eq!(
                 hex::encode(
@@ -1320,7 +1320,7 @@ mod tests {
         // A username may start so
         assert!(derive_kamf(&kseaf, "imsi-1@example.com", &[0, 0]).is_ok());
         // A network specific identifier is its NAI, without `nai-`
-        let nai = Supi::parse("nai-user17@example.com").unwrap();
+        let nai = "nai-user17@example.com".parse::<Supi>().unwrap();
         assert_eq!(
             derive_kamf(&kseaf, nai.identity(), &[0, 0]).unwrap(),
             hmac_sha256(

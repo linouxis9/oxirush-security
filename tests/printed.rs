@@ -30,7 +30,7 @@ fn an_identity_is_printed_whole() {
         let supi = Supi::imsi("208930000000001").unwrap();
         assert_eq!(format!("{supi}"), "imsi-208930000000001");
         assert_eq!(format!("{supi:?}"), "Supi(imsi-208930000000001)");
-        let supi = Supi::parse("nai-user17@example.com").unwrap();
+        let supi = "nai-user17@example.com".parse::<Supi>().unwrap();
         assert_eq!(format!("{supi}"), "nai-user17@example.com");
         assert_eq!(format!("{supi:?}"), "Supi(nai-user17@example.com)");
     }

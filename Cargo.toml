@@ -63,7 +63,9 @@ getrandom = { version = "0.4", optional = true }
 # The identities: PLMN, 5G-GUTI, 5G-S-TMSI, SUPI, the two forms of a SUCI and
 # the grammar of a NAI, with no feature of its own (`alloc` and `nai` above
 # turn on those that they need). It adds no crate to the tree.
-oxirush-utils = { version = "0.6", default-features = false }
+#
+# 0.6.0 is not released yet: until then it comes from this revision.
+oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "27d9527eef6a486a600e595d1dbe307e7a7aab97", default-features = false }
 
 # The instructions of the processor, asked without the standard library:
 # CPUID on x86-64, the system on AArch64. `aes` has it in the tree already.
@@ -100,8 +102,3 @@ required-features = ["suci"]
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
-
-# oxirush-utils 0.6.0 is not released yet: the crate takes it from this revision until its
-# release.
-[patch.crates-io]
-oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "698b7fc463fb72b0a80796a8b1ba64c6b1be3746" }

@@ -1659,7 +1659,7 @@ fn suci(cases: &mut Cases) {
             assert!(suci.is_ok(), "a concealment");
         },
     );
-    let subscriber = kept(Supi::parse("nai-user17@example.com").expect("a NAI"));
+    let subscriber = kept("nai-user17@example.com".parse::<Supi>().expect("a NAI"));
     cases.add(
         "conceal_nai with its ephemeral key, Profile A",
         1,
@@ -1903,11 +1903,12 @@ fn suci(cases: &mut Cases) {
     // A network specific identifier, whose username of 17 octets takes two
     // blocks of keystream (Annex C.4.3.2)
     let nai = kept(
-        NaiSuci::parse(concat!(
+        concat!(
             "type1.rid678.schid1.hnkey27.",
             "ecckey977d8b2fdaa7b64aa700d04227d5b440630ea4ec50f9082273a26bb678c92222.",
             "cip8e358a1582adb15322c10e515141d2039a.mac12e1d7783a97f1ac@3gpp.com"
-        ))
+        )
+        .parse::<NaiSuci>()
         .map(Suci::Nai)
         .expect("the SUCI of Annex C.4.3.2"),
     );

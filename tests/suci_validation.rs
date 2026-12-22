@@ -33,7 +33,7 @@ fn read(octets: &[u8]) -> Result<Suci, SuciError> {
 
 /// A SUCI in the NAI format.
 fn from_nai(text: &str) -> Result<Suci, SuciError> {
-    Ok(Suci::Nai(NaiSuci::parse(text)?))
+    Ok(Suci::Nai(text.parse::<NaiSuci>()?))
 }
 
 /// The de-concealment of a SUCI as a method, for the chains of these tests.
@@ -372,7 +372,7 @@ fn a_suci_in_the_nai_format_gives_its_supi_and_its_mobile_identity() {
         let suci = from_nai(nai).unwrap();
         assert_eq!(
             suci.deconceal(None),
-            Ok(Supi::parse(supi).unwrap()),
+            Ok(supi.parse::<Supi>().unwrap()),
             "{nai}"
         );
         // The mobile identity carries the NAI after the octet of its SUPI format
@@ -425,7 +425,7 @@ fn a_suci_that_is_not_one_says_what_is_wrong() {
 #[test]
 fn a_gli_or_a_gci_is_concealed_with_the_routing_indicator_0() {
     for supi in ["gli-QUJDRA==@operator.com", "gci-user17@operator.com"] {
-        let supi = Supi::parse(supi).unwrap();
+        let supi = supi.parse::<Supi>().unwrap();
         let routing = RoutingIndicator::new("12").unwrap();
         let refused = conceal_nai(&supi, routing, Protection::Null);
         assert_eq!(
@@ -445,7 +445,7 @@ fn a_gli_or_a_gci_is_concealed_with_the_null_scheme_alone() {
     let public = HomeNetworkPublicKey::profile_a(&octets(PROFILE_A_PUBLIC));
     let zero = RoutingIndicator::new("0").unwrap();
     for supi in ["gli-QUJDRA==@operator.com", "gci-user17@operator.com"] {
-        let supi = Supi::parse(supi).unwrap();
+        let supi = supi.parse::<Supi>().unwrap();
         for key_id in [0, 1] {
             let protection = Protection::Ecies {
                 key_id,
@@ -464,7 +464,7 @@ fn a_gli_or_a_gci_is_concealed_with_the_null_scheme_alone() {
 /// it: the identity is refused, before a key is drawn, and the null scheme writes it.
 #[test]
 fn an_anonymous_nai_is_concealed_with_the_null_scheme_alone() {
-    let anonymous = Supi::parse("nai-@example.com").unwrap();
+    let anonymous = "nai-@example.com".parse::<Supi>().unwrap();
     let public = HomeNetworkPublicKey::profile_a(&octets(PROFILE_A_PUBLIC));
     let protection = Protection::Ecies {
         key_id: 1,

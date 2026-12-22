@@ -68,7 +68,7 @@ fuzz_target!(|bytes: &[u8]| {
     // Text from a configuration is refused or encoded, never a panic
     if let Ok(text) = std::str::from_utf8(bytes) {
         let _ = tbcd::encode(text);
-        if let Ok(supi) = Supi::parse(text) {
+        if let Ok(supi) = text.parse::<Supi>() {
             assert_eq!(supi.to_string(), text);
         }
         let _ = Supi::imsi(text);

@@ -247,7 +247,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // SEAF: KAMF, from the SUPI without `imsi-`, and from the ABBA that the network
     // sends to the UE
-    let supi = Supi::parse("imsi-208930000000001")?;
+    let supi: Supi = "imsi-208930000000001".parse()?;
     let k_amf = derive_kamf(&k_seaf, supi.identity(), &[0x00, 0x00])?;
     assert_eq!(
         hex::encode(k_amf.as_octets()),

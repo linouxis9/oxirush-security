@@ -94,7 +94,7 @@ fn main() -> Result<(), SuciError> {
     println!("{nai}");
 
     // Home network: a key of the other profile is refused.
-    let received = Suci::Nai(NaiSuci::parse(&nai)?);
+    let received = Suci::Nai(nai.parse::<NaiSuci>()?);
     println!(
         "with the key of Profile A: {:?}",
         deconceal(&received, Some(&private_a))
