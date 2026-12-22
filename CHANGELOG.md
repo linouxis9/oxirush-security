@@ -42,6 +42,8 @@ If you cannot change the version yet:
 - **Breaking:** `eap_aka_prime::Keys::derive()` returns a `Result`. It and `derive_kamf()`
   refuse an IMSI with `imsi-` in front, which gave other keys.
 - **Breaking:** `re_establishment_nas_mac()` returns its two MACs by name.
+- **Breaking:** `service_request_short_mac()` takes no direction: a SERVICE REQUEST always goes
+  from the UE to the network.
 - **Breaking:** `SuciError::Identity` holds the error that says why. A key of a wrong length is
   `SuciError::InvalidKeyLength`.
 - **Breaking:** `NasCount::estimate_from_low_bits()` returns `InvalidParameter`, not
@@ -80,6 +82,7 @@ If you cannot change the version yet:
 | `derive_kamf(&kseaf, "imsi-208930000000001", &abba)?` | `derive_kamf(&kseaf, supi.identity(), &abba)?` |
 | `Keys::derive(&ck_prime, &ik_prime, identity)` | `Keys::derive(&ck_prime, &ik_prime, identity)?` |
 | `let (ul, dl) = re_establishment_nas_mac(..)?` | `let macs = re_establishment_nas_mac(..)?`, then `macs.ul_nas_mac` and `macs.dl_nas_mac` |
+| `service_request_short_mac(key, count, Direction::Uplink, first_octet, ..)` | `service_request_short_mac(key, count, first_octet, ..)` |
 | `jobs.into_iter().filter_map(VectorJob::into_vector)` | `jobs.iter().filter_map(VectorJob::vector)` |
 | `jobs.into_iter().filter_map(AutnJob::into_response)` | `jobs.iter().filter_map(AutnJob::response)` |
 | `Algorithm::try_from(n).map_err(SecurityError::UnsupportedAlgorithm)?` | `Algorithm::try_from(n)?` |

@@ -354,10 +354,9 @@ fn algorithms(cases: &mut Cases) {
             aes_secrets(&octets_of_key),
             move || {
                 let key = black_box(eps_int);
-                let uplink = Direction::Uplink;
                 crate::here();
                 let value = spare(nas_eps::service_request_short_mac(
-                    key, count, uplink, 0xc7, 0x34, algorithm,
+                    key, count, 0xc7, 0x34, algorithm,
                 ));
                 crate::owned(&value);
             },

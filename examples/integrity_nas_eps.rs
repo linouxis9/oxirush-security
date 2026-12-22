@@ -61,15 +61,9 @@ fn main() {
 
     // A SERVICE REQUEST carries the KSI and the low 5 bits of the NAS COUNT.
     let ksi_and_sequence_number = (1 << 5) | 0x16;
-    let short_mac = service_request_short_mac(
-        &key,
-        count,
-        direction,
-        0xc7,
-        ksi_and_sequence_number,
-        Algorithm::Aes,
-    )
-    .expect("the first octet of a SERVICE REQUEST");
+    let short_mac =
+        service_request_short_mac(&key, count, 0xc7, ksi_and_sequence_number, Algorithm::Aes)
+            .expect("the first octet of a SERVICE REQUEST");
     println!("SERVICE REQUEST short MAC (EIA2): 0x{short_mac:04x}");
 
     // The MME gets the full NAS COUNT from the 5 bits and the lowest one that

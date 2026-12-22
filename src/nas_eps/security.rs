@@ -174,7 +174,6 @@ pub fn re_establishment_nas_mac(
 pub fn service_request_short_mac(
     key: &KNasInt,
     count: NasCount,
-    direction: Direction,
     first_octet: u8,
     ksi_and_sequence_number: u8,
     algorithm: Algorithm,
@@ -187,7 +186,7 @@ pub fn service_request_short_mac(
     Ok(nas_mac(
         key,
         count,
-        direction,
+        Direction::Uplink,
         &[first_octet, ksi_and_sequence_number],
         algorithm,
     ) as u16)
@@ -264,14 +263,13 @@ mod tests {
         };
         for first_octet in [0xc7, 0xd7, 0xe7, 0xf7] {
             assert_eq!(
-                service_request_short_mac(&key, count, uplink, first_octet, 0x2a, Algorithm::Aes),
+                service_request_short_mac(&key, count, first_octet, 0x2a, Algorithm::Aes),
                 Ok(over([first_octet, 0x2a]))
             );
         }
         for first_octet in [0x07, 0x17, 0xb7, 0xc0, 0xc2] {
             assert!(
-                service_request_short_mac(&key, count, uplink, first_octet, 0x2a, Algorithm::Aes)
-                    .is_err()
+                service_request_short_mac(&key, count, first_octet, 0x2a, Algorithm::Aes).is_err()
             );
         }
     }

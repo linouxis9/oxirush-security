@@ -193,10 +193,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mac = nas_mac(&knas_int, count, uplink, &protected, eia2);
     assert_eq!((hex::encode(message), mac), ("b012".to_string(), 0x1d77_0428));
 
-    // The short MAC of a SERVICE REQUEST with NAS COUNT 1: its first octet,
-    // then KSI 0 and sequence number 1 in its second
+    // The short MAC of a SERVICE REQUEST with NAS COUNT 1. The first octet is 0xc7.
+    // The second has KSI 0 and sequence number 1
     let next = count.next()?;
-    let short_mac = service_request_short_mac(&knas_int, next, uplink, 0xc7, 0x01, eia2)?;
+    let short_mac = service_request_short_mac(&knas_int, next, 0xc7, 0x01, eia2)?;
     assert_eq!(short_mac, 0x7e95);
     Ok(())
 }
