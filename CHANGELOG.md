@@ -2,11 +2,10 @@
 
 ## 0.6.0 - unreleased
 
-Change the version to `"0.6"` in your `Cargo.toml`: `cargo update` does not bring the fixes
-to a program that asks for `"0.5"`. [Migration from 0.5](#migration-from-05) has each call
-that changes.
+[Migration from 0.5](#migration-from-05) has each call that changes.
 
-If you cannot change the version yet:
+oxirush-nas 0.8 takes the keys of 0.5 only: update both crates together. Until you can, stay
+at 0.5 and follow this list:
 
 - With 0.3.0 to 0.5.0, run `cargo update -p zeroize`. With zeroize 1.9.0, `{:?}` of a key
   from `kdf()`, `extract_128()` or `derive_algorithm_key()` prints the key. Look for such keys

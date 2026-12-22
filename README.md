@@ -68,9 +68,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Installation
 
+Version 0.6 is not released yet. Until then, take it from Git:
+
 ```toml
 [dependencies]
-oxirush-security = { version = "0.6", features = ["suci", "batch"] }
+oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", features = ["suci", "batch"] }
 hex = "0.4" # only for the examples of this page
 ```
 
@@ -83,8 +85,10 @@ hex = "0.4" # only for the examples of this page
 | `batch` | Many messages or subscribers in one call | Nothing |
 | `idna` | Checks of internationalized realms and usernames in a SUPI | `suci` |
 
-For `no_std`, add `default-features = false`. The minimum supported Rust version is
-1.88.
+For `no_std`, add `default-features = false`.
+
+The minimum supported Rust version is 1.88. With Rust 1.88 and Cargo's resolver 2, the
+default before edition 2024, run `cargo update -p aes --precise 0.9.2`.
 
 ## Check and decipher a NAS message
 
@@ -570,9 +574,9 @@ how to turn the clearing off.
 | 128-NIA2 (AES-CMAC), 1,500 octets | 2.6 µs | aes 0.8.4 and cmac: about the same | 2.6× slower | 1.6× slower |
 | 128-NIA3 (ZUC), 1,500 octets | 6.5 µs | zuc 0.4.1: 1.7× slower | 9.6× slower | 9.2× slower |
 
-Measured on one core of an Intel Xeon E5-2680 v4 with Rust 1.100. "About the same" means a
-difference within 10 % or within the noise. [benches/](benches/README.md) has all the
-figures and the commands.
+Measured with 0.5.0 on one core of an Intel Xeon E5-2680 v4 with Rust 1.100. "About the
+same" means a difference within 10 % or within the noise. [benches/](benches/README.md) has
+all the figures and the commands.
 
 ## Tests
 

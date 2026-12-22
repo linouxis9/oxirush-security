@@ -11,8 +11,8 @@ choose **Report a vulnerability**. Include:
 - what happens, and what you expected;
 - the clause of the specification, if there is one.
 
-You get the answer in the report. A fix is released as a new version with an advisory,
-which credits you unless you ask otherwise. There is no bug bounty.
+You get the answer in the report. A fix is released as a new version, whose changelog
+credits you unless you ask otherwise. There is no bug bounty.
 
 ## Supported versions
 
