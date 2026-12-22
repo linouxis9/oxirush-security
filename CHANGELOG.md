@@ -56,6 +56,8 @@ If you cannot change the version yet:
 - **Breaking:** `NasCount::estimate_from_low_bits()` returns `InvalidParameter`, not
   `OutOfRange`, for a number of bits that is not 1 to 8.
 - Most error texts are shorter and have one form: `invalid K: expected 16 octets, found 15`.
+- `source()` of `SecurityError::Identity` is `None`: its text is already that of the identity,
+  and a chain of errors printed it twice.
 
 ### Removed
 

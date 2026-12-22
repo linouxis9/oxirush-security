@@ -115,14 +115,8 @@ impl core::fmt::Display for SecurityError {
     }
 }
 
-impl core::error::Error for SecurityError {
-    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        match self {
-            Self::Identity(error) => Some(error),
-            _ => None,
-        }
-    }
-}
+// No source: the text of `Identity` is that of its error.
+impl core::error::Error for SecurityError {}
 
 impl From<oxirush_utils::identity::Error> for SecurityError {
     fn from(error: oxirush_utils::identity::Error) -> Self {
@@ -135,15 +129,19 @@ mod tests {
     use super::*;
     use oxirush_utils::identity::Algorithm;
 
-    /// An error of an identity has it as its source, and no other has one.
+    /// A program that prints an error and its sources prints each text once.
     #[test]
-    fn an_error_of_an_identity_has_it_as_its_source() {
+    fn an_error_of_an_identity_is_printed_once() {
         use core::error::Error;
-        let identity = oxirush_utils::identity::Plmn::new("208", "9").unwrap_err();
-        let error = SecurityError::from(identity);
-        let source = error.source().map(ToString::to_string);
-        assert_eq!(source, Some(identity.to_string()));
-        assert!(SecurityError::MacFailure.source().is_none());
+        let error =
+            SecurityError::from(oxirush_utils::identity::Plmn::new("208", "9").unwrap_err());
+        let mut texts = vec![error.to_string()];
+        let mut source = error.source();
+        while let Some(error) = source {
+            texts.push(error.to_string());
+            source = error.source();
+        }
+        assert_eq!(texts, ["invalid mnc: expected 2 or 3 digits, found 1"]);
     }
 
     /// The text of each variant.
