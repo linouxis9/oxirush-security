@@ -58,10 +58,7 @@ pub const DEFAULT_CIPHERING_PREFERENCE: &[Algorithm] = &[
 /// assert_eq!(select_integrity_algorithm(0x80, DEFAULT_INTEGRITY_PREFERENCE), None);
 /// ```
 pub fn select_integrity_algorithm(capability: u8, preference: &[Algorithm]) -> Option<Algorithm> {
-    preference
-        .iter()
-        .copied()
-        .find(|algorithm| supported(capability, (*algorithm).into()))
+    select(capability, preference)
 }
 
 /// Returns the first ciphering algorithm of `preference` that the UE supports,
@@ -81,15 +78,13 @@ pub fn select_integrity_algorithm(capability: u8, preference: &[Algorithm]) -> O
 /// assert_eq!(select_ciphering_algorithm(0x80, DEFAULT_CIPHERING_PREFERENCE), Some(Algorithm::Null));
 /// ```
 pub fn select_ciphering_algorithm(capability: u8, preference: &[Algorithm]) -> Option<Algorithm> {
-    preference
-        .iter()
-        .copied()
-        .find(|algorithm| supported(capability, (*algorithm).into()))
+    select(capability, preference)
 }
 
 // Bit 8 for algorithm 0, down to bit 5 for algorithm 3.
-fn supported(capability: u8, identifier: u8) -> bool {
-    capability & (0x80 >> identifier) != 0
+fn select(capability: u8, preference: &[Algorithm]) -> Option<Algorithm> {
+    let supported = |algorithm: &Algorithm| capability & (0x80 >> u8::from(*algorithm)) != 0;
+    preference.iter().copied().find(supported)
 }
 
 #[cfg(test)]

@@ -18,6 +18,7 @@
 //! The key derivation function of TS 33.220 Annex B.2.
 
 use crate::common::error::SecurityError;
+use crate::common::keys::{Ck, Ik};
 use crate::common::wipe;
 use zeroize::Zeroizing;
 
@@ -94,6 +95,14 @@ pub(crate) fn derive(key: &[u8], fc: u8, params: &[&[u8]]) -> [u8; 32] {
             s.update((parameter.len() as u16).to_be_bytes());
         }
     })
+}
+
+// The input key of a derivation from CK and IK.
+pub(crate) fn ck_ik(ck: &Ck, ik: &Ik) -> Zeroizing<[u8; 32]> {
+    let mut key = Zeroizing::new([0; 32]);
+    key[..16].copy_from_slice(ck.as_octets());
+    key[16..].copy_from_slice(ik.as_octets());
+    key
 }
 
 // The parameters of TS 33.501 Annex A.8 and TS 33.401 Annex A.7.

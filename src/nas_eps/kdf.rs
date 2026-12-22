@@ -23,7 +23,7 @@ use super::keys::{
 };
 use crate::SecurityError;
 use crate::common::input::{AccessKeyCount, NasCount};
-use crate::common::kdf::{algorithm_key, checked_parameter, derive};
+use crate::common::kdf::{algorithm_key, checked_parameter, ck_ik, derive};
 use crate::common::keys::{Autn, Ck, Ik};
 use crate::common::sha256::hmac_sha256;
 use crate::common::wipe;
@@ -34,13 +34,6 @@ use zeroize::Zeroizing;
 
 // TS 33.401 Annex A.7.
 const FC_ALGORITHM_KEY: u8 = 0x15;
-
-fn ck_ik(ck: &Ck, ik: &Ik) -> Zeroizing<[u8; 32]> {
-    let mut key = Zeroizing::new([0u8; 32]);
-    key[..16].copy_from_slice(ck.as_octets());
-    key[16..].copy_from_slice(ik.as_octets());
-    key
-}
 
 // The most significant half first.
 fn halves(full: Zeroizing<[u8; 32]>) -> ([u8; 16], [u8; 16]) {

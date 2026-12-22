@@ -44,7 +44,7 @@
 use zeroize::Zeroizing;
 
 use crate::common::error::SecurityError;
-use crate::common::kdf::{checked_parameter, checked_supi, derive};
+use crate::common::kdf::{checked_parameter, checked_supi, ck_ik, derive};
 use crate::common::keys::{Autn, Ck, Ik, key};
 use crate::common::wipe;
 use crate::nas_5gs::KAusf;
@@ -119,10 +119,8 @@ pub fn derive_ck_ik_prime(
 ) -> Result<(CkPrime, IkPrime), SecurityError> {
     wipe::derivation(|| {
         let network_name = checked_parameter(network_name)?;
-        let mut key = Zeroizing::new([0; 32]);
-        key[..16].copy_from_slice(ck.as_octets());
-        key[16..].copy_from_slice(ik.as_octets());
-        let output = Zeroizing::new(derive(&key[..], FC, &[network_name, autn.sqn_xor_ak()]));
+        let parameters: [&[u8]; 2] = [network_name, autn.sqn_xor_ak()];
+        let output = Zeroizing::new(derive(ck_ik(ck, ik).as_ref(), FC, &parameters));
         let (ck_prime, ik_prime) = output.split_at(16);
         Ok((
             CkPrime::from_slice(ck_prime)?,

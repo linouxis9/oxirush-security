@@ -23,7 +23,7 @@ use super::keys::{
 };
 use crate::SecurityError;
 use crate::common::input::{AccessKeyCount, NasCount};
-use crate::common::kdf::{algorithm_key, checked_parameter, checked_supi, derive, low_128};
+use crate::common::kdf::{algorithm_key, checked_parameter, checked_supi, ck_ik, derive, low_128};
 use crate::common::keys::{Autn, Ck, Ik, Rand};
 use crate::common::wipe;
 use crate::nas_eps::KAsme;
@@ -59,13 +59,6 @@ const FC_ALGORITHM_KEY: u8 = 0x69;
 pub fn serving_network_name(plmn: Plmn) -> alloc::string::String {
     let (mcc, mnc) = (plmn.mcc(), plmn.mnc());
     alloc::format!("5G:mnc{mnc:0>3}.mcc{mcc}.3gppnetwork.org")
-}
-
-fn ck_ik(ck: &Ck, ik: &Ik) -> Zeroizing<[u8; 32]> {
-    let mut key = Zeroizing::new([0u8; 32]);
-    key[..16].copy_from_slice(ck.as_octets());
-    key[16..].copy_from_slice(ik.as_octets());
-    key
 }
 
 /// Derives KAUSF from CK and IK, in the home network and the UE (TS 33.501
