@@ -28,6 +28,7 @@ If you cannot change the version yet:
 - `Count`: the COUNT that a context and a job take.
 - `nas_eps::KEnb` is created from a `nas_5gs::KGnb` or a `KSn`. An ng-eNB derives its RRC and
   user plane keys as an eNB does: `nas_eps::derive_krrc_int(&KEnb::from(&key), algorithm)`.
+- `Rand`, `Autn`, `Amf`, `Auts` and `Sqn` are `Copy`, and `<` compares two `Sqn`.
 - `wiped()`: clears the stack and the registers after code of your own that moves keys.
 
 ### Changed

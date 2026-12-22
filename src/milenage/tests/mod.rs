@@ -348,11 +348,7 @@ fn an_auts_gives_its_sqn_ms_back_and_one_bit_changed_is_refused() {
                 core::array::from_fn(|at| sqn_ms.as_octets()[at] ^ ak_star.as_octets()[at]);
             assert_eq!(&auts.as_octets()[..6], &concealed, "{form}");
             assert_eq!(&auts.as_octets()[6..], mac_s.as_octets(), "{form}");
-            assert_eq!(
-                subscriber.verify_auts(&rand, &auts),
-                Ok(sqn_ms.clone()),
-                "{form}"
-            );
+            assert_eq!(subscriber.verify_auts(&rand, &auts), Ok(sqn_ms), "{form}");
 
             if round < 8 {
                 for bit in 0..112 {
@@ -383,9 +379,7 @@ fn a_challenge_is_answered_by_its_mac_its_separation_bit_and_its_sqn() {
     let (subscriber, rand, ..) = drawn(&mut next);
     let autn = |sqn: u64, amf: [u8; 2]| {
         let sqn = Sqn::try_from(sqn).unwrap();
-        (subscriber.authentication_vector(&rand, &sqn, &Amf::new(&amf)))
-            .autn()
-            .clone()
+        *(subscriber.authentication_vector(&rand, &sqn, &Amf::new(&amf))).autn()
     };
     let sqn_ms = Sqn::try_from(0x40).unwrap();
     let answer = |autn: &Autn| subscriber.answer_challenge(&rand, autn, &sqn_ms);

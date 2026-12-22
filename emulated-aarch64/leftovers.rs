@@ -251,7 +251,7 @@ impl Prepared {
                 let vector =
                     subscriber.authentication_vector(&rand, &sqn, &Amf::new(&MILENAGE_AMF));
                 let auts = subscriber.auts(&rand, &sqn);
-                self.milenage = Some((subscriber, rand, vector.autn().clone(), auts));
+                self.milenage = Some((subscriber, rand, *vector.autn(), auts));
             }
             25 => {
                 self.subscribers = Some(core::array::from_fn(|index| {

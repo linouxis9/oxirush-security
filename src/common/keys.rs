@@ -160,6 +160,7 @@ macro_rules! public_value {
     ($(#[$attribute:meta])* $name:ident, $octets:literal) => {
         $crate::common::keys::octets_type! {
             $(#[$attribute])*
+            #[derive(Copy)]
             $name, $octets
         }
 
@@ -257,7 +258,7 @@ mod tests {
             "Autn(55f328b43577b9b94a9ffac354dfafb3)"
         );
         // Built, viewed and compared as a key is
-        assert_eq!(Rand::from_slice(rand.as_octets()), Ok(rand.clone()));
+        assert_eq!(Rand::from_slice(rand.as_octets()), Ok(rand));
         assert_eq!(autn, *autn.as_octets());
         assert_eq!(
             Autn::from_slice(&[0; 15]),

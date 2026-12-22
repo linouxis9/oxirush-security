@@ -342,9 +342,9 @@ impl Milenage {
             if !response.amf().separation_bit() {
                 return ChallengeAnswer::NotSeparated;
             }
-            if response.sqn().get() <= sqn_ms.get() {
+            if response.sqn() <= sqn_ms {
                 return ChallengeAnswer::SynchFailure {
-                    sqn: response.sqn().clone(),
+                    sqn: *response.sqn(),
                     auts: auts(temp, sqn_ms),
                 };
             }
@@ -371,7 +371,7 @@ pub(crate) fn vector_of(
     autn[6..8].copy_from_slice(amf.as_octets());
     autn[8..].copy_from_slice(&high_64(out1));
     AuthenticationVector {
-        rand: rand.clone(),
+        rand: *rand,
         xres: Xres::new(&low_64(out2)),
         ck: Ck::new(&out3.to_be_bytes()),
         ik: Ik::new(&out4.to_be_bytes()),
@@ -408,7 +408,7 @@ pub(crate) fn response_of(
     }
     let (sqn, amf) = sqn_and_amf_of(autn, out2);
     Ok(UsimResponse {
-        rand: rand.clone(),
+        rand: *rand,
         sqn: Sqn::new(&sqn),
         amf: Amf::new(&amf),
         res: Res::new(&low_64(out2)),

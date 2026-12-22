@@ -1334,12 +1334,7 @@ fn milenage(cases: &mut Cases) {
     );
     // The AUTS has an AMF of zeros
     let of_auts = milenage_secrets(&k_octets, &opc_octets, &rand_octets, &sqn_octets, &[0, 0]);
-    let autn = kept(
-        subscriber
-            .authentication_vector(rand, sqn, amf)
-            .autn()
-            .clone(),
-    );
+    let autn = kept(*subscriber.authentication_vector(rand, sqn, amf).autn());
     let auts = kept(subscriber.auts(rand, sqn));
     let mut wrong = *autn.as_octets();
     wrong[15] ^= 1;
@@ -1351,7 +1346,7 @@ fn milenage(cases: &mut Cases) {
     // An AUTN with the separation bit, and the SQN before that of the vector
     let separated = Amf::new(&[0x80, 0x00]);
     let accepted = subscriber.authentication_vector(rand, sqn, &separated);
-    let accepted = kept(accepted.autn().clone());
+    let accepted = kept(*accepted.autn());
     let sqn_ms = kept(Sqn::try_from(sqn.get() - 1).expect("48 bits"));
 
     let mut of_op = aes_secrets(&k_octets);

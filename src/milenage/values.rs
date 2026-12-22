@@ -68,6 +68,10 @@ public_value! {
     ///
     /// It is that of an AUTN, or the highest that a USIM has accepted.
     ///
+    /// `<` compares the numbers. A USIM with an array of SQN compares
+    /// [`seq`](Self::seq) with that of the same [`ind`](Self::ind) (TS 33.102
+    /// Annex C.2.2).
+    ///
     /// # Examples
     ///
     /// ```
@@ -81,6 +85,7 @@ public_value! {
     /// // A number above 2^48 - 1 is no SQN
     /// assert!(Sqn::try_from(Sqn::MAX + 1).is_err());
     /// ```
+    #[derive(PartialOrd, Ord)]
     Sqn, 6
 }
 public_value! {
@@ -223,6 +228,15 @@ impl Amf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_sqn_is_compared_as_its_number() {
+        let numbers = [0, 0x40, 0xff, 0x0100, 0x0001_0000, Sqn::MAX];
+        let sqns = numbers.map(|number| Sqn::try_from(number).unwrap());
+        assert!(sqns.is_sorted());
+        assert_eq!(sqns.iter().max(), Some(&sqns[5]));
+        assert!(sqns[2] < sqns[3]);
+    }
 
     #[test]
     fn keys_print_their_name_and_values_their_octets() {
