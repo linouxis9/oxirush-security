@@ -127,9 +127,9 @@ pub enum SuciError {
     MncLengthUnknown,
     /// The SUCI needs a private key, and none was given.
     MissingKey,
-    /// The private key is of another profile than the SUCI.
+    /// The key is of another profile than the SUCI or the home network key.
     WrongKeyType {
-        /// The scheme of the SUCI.
+        /// The scheme of the SUCI, or the profile of the home network key.
         suci: ProtectionScheme,
         /// The profile of the key.
         key: ProtectionScheme,
@@ -192,7 +192,9 @@ impl fmt::Display for SuciError {
             Self::MissingKey => f.write_str("missing home network private key"),
             Self::WrongKeyType { suci, key } => write!(
                 f,
-                "expected a home network private key of {suci:?}, found one of {key:?}"
+                "expected a key of {}, found a key of {}",
+                Profile(*suci),
+                Profile(*key)
             ),
             Self::ProprietaryScheme(identifier) => write!(
                 f,
@@ -204,7 +206,7 @@ impl fmt::Display for SuciError {
                 f.write_str("invalid plaintext: expected an identity of the SUPI type")
             }
             Self::InvalidKey => {
-                f.write_str("invalid ECIES key: expected a valid key of Profile A or Profile B")
+                f.write_str("invalid ECIES key: expected a valid key of its profile")
             }
             Self::InvalidKeyLength { expected, got } => write!(
                 f,
@@ -216,6 +218,19 @@ impl fmt::Display for SuciError {
 }
 
 impl core::error::Error for SuciError {}
+
+// A scheme with a key, as the text of an error names it.
+struct Profile(ProtectionScheme);
+
+impl fmt::Display for Profile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            ProtectionScheme::PROFILE_A => f.write_str("Profile A"),
+            ProtectionScheme::PROFILE_B => f.write_str("Profile B"),
+            other => write!(f, "scheme {}", other.identifier()),
+        }
+    }
+}
 
 // A field of the NAI format is [`SuciError::Nai`].
 impl From<identity::Error> for SuciError {
@@ -1123,8 +1138,7 @@ mod tests {
                     suci: ProtectionScheme::PROFILE_A,
                     key: ProtectionScheme::PROFILE_B,
                 },
-                "expected a home network private key of ProtectionScheme(1: profile A), found \
-                 one of ProtectionScheme(2: profile B)",
+                "expected a key of Profile A, found a key of Profile B",
             ),
             (SuciError::MacMismatch, "wrong MAC tag"),
         ] {

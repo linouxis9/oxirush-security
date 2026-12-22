@@ -727,7 +727,7 @@ pub(super) mod tests {
             let error = HomeNetworkPrivateKey::from_slice(scheme, &octets).unwrap_err();
             assert_eq!(
                 error.to_string(),
-                "invalid ECIES key: expected a valid key of Profile A or Profile B"
+                "invalid ECIES key: expected a valid key of its profile"
             );
             assert_eq!(
                 HomeNetworkPublicKey::from_slice(scheme, &octets),
