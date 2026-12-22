@@ -182,7 +182,8 @@ pub(crate) fn with_instructions_kernel<R>(
     k: &[u8; 16],
     work: impl FnOnce(Kernel<'_>) -> R,
 ) -> R {
-    let schedule = instructions.aes_schedules([k]);
+    let mut schedule = Zeroizing::new([[0; 11]]);
+    instructions.aes_schedules([k], &mut schedule);
     work(Kernel::Instructions(instructions, &schedule[0]))
 }
 
@@ -254,6 +255,7 @@ impl<'a> Temp<'a> {
     }
 
     // E\[input\]K ⊕ OPc, side by side.
+    #[inline]
     pub(crate) fn outputs<const N: usize>(&self, inputs: [u128; N]) -> Zeroizing<[u128; N]> {
         let mut blocks = Zeroizing::new(inputs);
         self.kernel.encrypt(&mut blocks);
@@ -276,8 +278,8 @@ pub(crate) fn opc_of(k: &K, op: &Op) -> Opc {
         let op = Zeroizing::new(u128::from_be_bytes(*op.as_octets()));
         let mut block = Zeroizing::new([*op]);
         kernel.encrypt(&mut block);
-        let opc = Zeroizing::new((block[0] ^ *op).to_be_bytes());
-        Opc::new(&opc)
+        let opc = Zeroizing::new(block[0] ^ *op);
+        Opc::new(&opc.to_be_bytes())
     })
 }
 

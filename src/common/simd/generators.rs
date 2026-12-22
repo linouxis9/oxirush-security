@@ -571,6 +571,12 @@ macro_rules! generators {
         }
 
         #[target_feature(enable = $features)]
+        pub(super) fn aes_encrypt_block(schedule: &AesSchedule, block: u128) -> u128 {
+            let [state] = aes_states([schedule], [from_u128(block)]);
+            to_u128(state)
+        }
+
+        #[target_feature(enable = $features)]
         pub(super) fn aes_encrypt<const N: usize>(
             schedules: [&AesSchedule; N],
             blocks: &mut [u128; N],

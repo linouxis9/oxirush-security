@@ -59,8 +59,9 @@ pub(crate) fn no_round_keys() -> (Expanded, Schedule) {
 pub(crate) fn expand(key: &[u8; 16]) -> (Expanded, Schedule) {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     if let Some(instructions) = Instructions::detect() {
-        let schedules = instructions.aes_schedules([key]);
-        return (Some(instructions), Zeroizing::new(schedules[0]));
+        let mut schedule = Zeroizing::new([0; 11]);
+        instructions.aes_schedules([key], core::array::from_mut(&mut *schedule));
+        return (Some(instructions), schedule);
     }
     let _ = key;
     no_round_keys()

@@ -457,7 +457,8 @@ pub(crate) fn cmac_lanes<const N: usize>(
     keys: [&[u8; 16]; N],
     blocks: &[CmacBlocks<'_>; N],
 ) -> [u32; N] {
-    let schedules = instructions.aes_schedules(keys);
+    let mut schedules = Zeroizing::new([[0; 11]; N]);
+    instructions.aes_schedules(keys, &mut schedules);
     let schedules = schedules.each_ref();
 
     // The subkeys, from the encryption of a block of zeros
@@ -495,7 +496,7 @@ pub(crate) fn cmac_lanes_keyed<const N: usize>(
     let mut expanded = Zeroizing::new([[0u128; 11]; N]);
     let mut last = Zeroizing::new([0u128; N]);
     if keys.iter().any(|key| matches!(key, CmacKey::Octets(_))) {
-        expanded = instructions.aes_schedules(octets);
+        instructions.aes_schedules(octets, &mut expanded);
         instructions.aes_encrypt(expanded.each_ref(), &mut last);
     }
     let mut schedules = expanded.each_ref();

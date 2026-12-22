@@ -245,13 +245,14 @@ mod lanes {
         }
     }
 
-    fn expanded<'s, const N: usize>(
+    fn expand<'s, const N: usize>(
         instructions: Instructions,
         subscriber: impl Fn(usize) -> &'s Milenage,
-    ) -> ([&'s Milenage; N], Zeroizing<[AesSchedule; N]>) {
+        schedules: &mut [AesSchedule; N],
+    ) -> [&'s Milenage; N] {
         let subscribers: [&Milenage; N] = core::array::from_fn(subscriber);
-        let schedules = instructions.aes_schedules(subscribers.map(|s| s.k.as_octets()));
-        (subscribers, schedules)
+        instructions.aes_schedules(subscribers.map(|s| s.k.as_octets()), schedules);
+        subscribers
     }
 
     pub(super) fn vectors(instructions: Instructions, jobs: &mut [VectorJob<'_>]) {
@@ -261,7 +262,8 @@ mod lanes {
     // `N` jobs or fewer.
     fn vector_group<const N: usize>(instructions: Instructions, jobs: &mut [VectorJob<'_>]) {
         let job = |at: usize| &jobs[at.min(jobs.len() - 1)];
-        let (subscribers, schedules) = expanded::<N>(instructions, |at| job(at).subscriber);
+        let mut schedules = Zeroizing::new([[0; 11]; N]);
+        let subscribers = expand(instructions, |at| job(at).subscriber, &mut schedules);
         let lanes = Lanes {
             instructions,
             schedules: schedules.each_ref(),
@@ -282,7 +284,8 @@ mod lanes {
     // OUT2 to OUT4, then OUT1 of the SQN that AK gives.
     fn response_group<const N: usize>(instructions: Instructions, jobs: &mut [AutnJob<'_>]) {
         let job = |at: usize| &jobs[at.min(jobs.len() - 1)];
-        let (subscribers, schedules) = expanded::<N>(instructions, |at| job(at).subscriber);
+        let mut schedules = Zeroizing::new([[0; 11]; N]);
+        let subscribers = expand(instructions, |at| job(at).subscriber, &mut schedules);
         let lanes = Lanes {
             instructions,
             schedules: schedules.each_ref(),

@@ -27,7 +27,7 @@
 //!   zero.
 #![allow(unsafe_code)]
 
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
 
 #[macro_use]
 #[deny(unsafe_code)]
@@ -655,14 +655,14 @@ impl Instructions {
         unsafe { arch::eia3_groups(tag, window, groups, words) }
     }
 
+    // The caller has the array: returned from here, it would be copied.
     pub(crate) fn aes_schedules<const N: usize>(
         self,
         keys: [&[u8; 16]; N],
-    ) -> Zeroizing<[AesSchedule; N]> {
-        let mut schedules = Zeroizing::new([[0; 11]; N]);
+        schedules: &mut [AesSchedule; N],
+    ) {
         // SAFETY: `detect` found the instructions.
-        unsafe { arch::aes_schedules(keys, &mut schedules) };
-        schedules
+        unsafe { arch::aes_schedules(keys, schedules) }
     }
 
     pub(crate) fn aes_encrypt<const N: usize>(
@@ -670,6 +670,13 @@ impl Instructions {
         schedules: [&AesSchedule; N],
         blocks: &mut [u128; N],
     ) {
+        // One block goes through registers. In memory, the program writes it as
+        // two halves, and a load of the whole then waits for both.
+        if let [block] = blocks.as_mut_slice() {
+            // SAFETY: `detect` found the instructions.
+            *block = unsafe { arch::aes_encrypt_block(schedules[0], *block) };
+            return;
+        }
         // SAFETY: `detect` found the instructions.
         unsafe { arch::aes_encrypt(schedules, blocks) }
     }
@@ -966,7 +973,8 @@ mod tests {
         };
 
         let key = 0x2b7e_1516_28ae_d2a6_abf7_1588_09cf_4f3cu128.to_be_bytes();
-        let schedules = instructions.aes_schedules([&key]);
+        let mut schedules = [[0; 11]];
+        instructions.aes_schedules([&key], &mut schedules);
         let round_key = |round: usize| u128::from_be_bytes(schedules[0][round].to_le_bytes());
         assert_eq!(round_key(0), u128::from_be_bytes(key));
         assert_eq!(round_key(1), 0xa0fa_fe17_8854_2cb1_23a3_3939_2a6c_7605);
@@ -974,7 +982,8 @@ mod tests {
 
         let key = 0x0001_0203_0405_0607_0809_0a0b_0c0d_0e0fu128.to_be_bytes();
         let plaintext = 0x0011_2233_4455_6677_8899_aabb_ccdd_eeffu128.to_be_bytes();
-        let schedules = instructions.aes_schedules([&key]);
+        let mut schedules = [[0; 11]];
+        instructions.aes_schedules([&key], &mut schedules);
         let mut block = [u128::from_le_bytes(plaintext)];
         instructions.aes_encrypt(schedules.each_ref(), &mut block);
         assert_eq!(
@@ -986,7 +995,8 @@ mod tests {
         for _ in 0..200 {
             let keys: [[u8; 16]; 8] = core::array::from_fn(|_| octets(&mut next));
             let blocks: [[u8; 16]; 8] = core::array::from_fn(|_| octets(&mut next));
-            let schedules = instructions.aes_schedules(keys.each_ref());
+            let mut schedules = [[0; 11]; 8];
+            instructions.aes_schedules(keys.each_ref(), &mut schedules);
             let mut encrypted = blocks.map(u128::from_le_bytes);
             instructions.aes_encrypt(schedules.each_ref(), &mut encrypted);
             for ((key, block), encrypted) in keys.iter().zip(blocks).zip(encrypted) {

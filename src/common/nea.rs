@@ -235,7 +235,11 @@ pub(crate) fn nea2_instructions(
     let prefix = u64::from_le_bytes(ctr_prefix(count, bearer, direction));
     match schedule {
         Some(schedule) => instructions.aes_ctr(schedule, prefix, data),
-        None => instructions.aes_ctr(&instructions.aes_schedules([key])[0], prefix, data),
+        None => {
+            let mut schedule = Zeroizing::new([[0; 11]]);
+            instructions.aes_schedules([key], &mut schedule);
+            instructions.aes_ctr(&schedule[0], prefix, data);
+        }
     }
 }
 
