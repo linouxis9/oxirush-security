@@ -65,7 +65,7 @@ getrandom = { version = "0.4", optional = true }
 # turn on those that they need). It adds no crate to the tree.
 #
 # 0.6.0 is not released yet: until then it comes from this revision.
-oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "27d9527eef6a486a600e595d1dbe307e7a7aab97", default-features = false }
+oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "6b43791055fad47ff81dce5336c4738462ebc59e", default-features = false }
 
 # The instructions of the processor, asked without the standard library:
 # CPUID on x86-64, the system on AArch64. `aes` has it in the tree already.
