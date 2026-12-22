@@ -190,6 +190,12 @@ pub(crate) fn wide_available() -> bool {
 //
 // The stack is written from the stack pointer down, so that a stack that is
 // too short ends at its guard page.
+//
+// With AVX, `vpxor` on XMM registers clears the whole YMM and ZMM registers.
+// The block ends with `vzeroupper`, not with the 256-bit stores: after them,
+// an Intel processor up to Broadwell changes from AVX to SSE at the next SSE
+// instruction and back at the next clearing, and the two changes take longer
+// than the clearing. A `vzeroall` before the stores does not prevent this.
 #[cfg(all(target_arch = "x86_64", not(oxirush_security_unwiped)))]
 #[inline(always)]
 pub(crate) fn clear(depth: usize) {
@@ -200,7 +206,22 @@ pub(crate) fn clear(depth: usize) {
         // alone, so it keeps nothing there. The block reads no memory.
         unsafe {
             core::arch::asm!(
-                "vzeroall",
+                "vpxor xmm0, xmm0, xmm0",
+                "vpxor xmm1, xmm1, xmm1",
+                "vpxor xmm2, xmm2, xmm2",
+                "vpxor xmm3, xmm3, xmm3",
+                "vpxor xmm4, xmm4, xmm4",
+                "vpxor xmm5, xmm5, xmm5",
+                "vpxor xmm6, xmm6, xmm6",
+                "vpxor xmm7, xmm7, xmm7",
+                "vpxor xmm8, xmm8, xmm8",
+                "vpxor xmm9, xmm9, xmm9",
+                "vpxor xmm10, xmm10, xmm10",
+                "vpxor xmm11, xmm11, xmm11",
+                "vpxor xmm12, xmm12, xmm12",
+                "vpxor xmm13, xmm13, xmm13",
+                "vpxor xmm14, xmm14, xmm14",
+                "vpxor xmm15, xmm15, xmm15",
                 "mov rax, rsp",
                 "neg rcx",
                 "add rcx, rax",
@@ -215,6 +236,7 @@ pub(crate) fn clear(depth: usize) {
                 "vmovdqa ymmword ptr [rax + 32], ymm0",
                 "cmp rax, rcx",
                 "ja 2b",
+                "vzeroupper",
                 "xor eax, eax",
                 "xor ecx, ecx",
                 "xor edx, edx",
