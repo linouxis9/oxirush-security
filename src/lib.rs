@@ -248,7 +248,7 @@ pub use common::code::{Implementation, implementation};
 pub use common::context::{CipheringContext, IntegrityContext};
 pub use common::ct::constant_time_eq;
 pub use common::error::SecurityError;
-pub use common::input::{AccessKeyCount, Bearer, Direction, NasCount};
+pub use common::input::{AccessKeyCount, Bearer, Count, Direction, NasCount};
 pub use common::keys::{Autn, CipheringKey, Ck, Ik, IntegrityKey, Rand};
 pub use common::snow3g::Snow3G;
 pub use common::zuc::Zuc;

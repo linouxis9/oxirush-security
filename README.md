@@ -511,7 +511,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut jobs: Vec<_> = (messages.iter_mut().enumerate())
         .map(|(ue, message)| {
-            let (key, count) = (&k_nas_enc[ue], counts[ue].get());
+            let (key, count) = (&k_nas_enc[ue], counts[ue]);
             CipherJob::new(key, count, access.into(), downlink, &mut message[1..], nea[ue])
         })
         .collect();
@@ -520,7 +520,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The MAC is over the sequence number and the ciphered message
     let mut jobs: Vec<_> = (messages.iter().enumerate())
         .map(|(ue, message)| {
-            let (key, count) = (&k_nas_int[ue], counts[ue].get());
+            let (key, count) = (&k_nas_int[ue], counts[ue]);
             MacJob::new(key, count, access.into(), downlink, message, nia[ue])
         })
         .collect();

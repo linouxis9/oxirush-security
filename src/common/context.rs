@@ -24,7 +24,7 @@
 use crate::batch::{CipherJob, MacJob};
 use crate::common::aes128::{Expanded, RoundKeys, Schedule, expand, no_round_keys};
 use crate::common::error::SecurityError;
-use crate::common::input::{Bearer, Direction};
+use crate::common::input::{Bearer, Count, Direction};
 use crate::common::keys::{CipheringKey, IntegrityKey};
 use crate::common::nea::{cipher_bits, cipher_message, nea2_message_keyed};
 #[cfg(feature = "batch")]
@@ -102,20 +102,20 @@ impl IntegrityContext {
 
     /// Returns the 32-bit MAC of `message`.
     ///
-    /// `count` is a `u32` or a [`NasCount`](crate::NasCount). `bearer` is a
+    /// `count` is a [`NasCount`](crate::NasCount) or a `u32`. `bearer` is a
     /// [`Bearer`], or the [`NasConnection`](crate::nas_5gs::NasConnection) of a
     /// 5GS NAS message. An EPS NAS message has [`Bearer::ZERO`].
     ///
     /// The null algorithm gives zero.
     pub fn mac(
         &self,
-        count: impl Into<u32>,
+        count: impl Into<Count>,
         bearer: impl Into<Bearer>,
         direction: Direction,
         message: &[u8],
     ) -> u32 {
         let message = BitString::whole(message);
-        self.mac_message(count.into(), bearer.into(), direction, message)
+        self.mac_message(count.into().get(), bearer.into(), direction, message)
     }
 
     /// Returns the MAC of the first `bit_length` bits of `message`.
@@ -126,14 +126,14 @@ impl IntegrityContext {
     /// `message` is shorter than `bit_length`.
     pub fn mac_bits(
         &self,
-        count: impl Into<u32>,
+        count: impl Into<Count>,
         bearer: impl Into<Bearer>,
         direction: Direction,
         message: &[u8],
         bit_length: u64,
     ) -> Result<u32, SecurityError> {
         let (count, bearer, bits) = (
-            count.into(),
+            count.into().get(),
             bearer.into(),
             BitString::new(message, bit_length)?,
         );
@@ -145,13 +145,13 @@ impl IntegrityContext {
     #[cfg_attr(docsrs, doc(cfg(feature = "batch")))]
     pub fn job<'a>(
         &'a self,
-        count: impl Into<u32>,
+        count: impl Into<Count>,
         bearer: impl Into<Bearer>,
         direction: Direction,
         message: &'a [u8],
     ) -> MacJob<'a> {
         let bits = BitString::whole(message);
-        MacJob::of_context(self, count.into(), bearer.into(), direction, bits)
+        MacJob::of_context(self, count.into().get(), bearer.into(), direction, bits)
     }
 
     /// Creates a job for the first `bit_length` bits of `message`.
@@ -163,7 +163,7 @@ impl IntegrityContext {
     #[cfg_attr(docsrs, doc(cfg(feature = "batch")))]
     pub fn job_bits<'a>(
         &'a self,
-        count: impl Into<u32>,
+        count: impl Into<Count>,
         bearer: impl Into<Bearer>,
         direction: Direction,
         message: &'a [u8],
@@ -172,7 +172,7 @@ impl IntegrityContext {
         let bits = BitString::new(message, bit_length)?;
         Ok(MacJob::of_context(
             self,
-            count.into(),
+            count.into().get(),
             bearer.into(),
             direction,
             bits,
@@ -303,19 +303,19 @@ impl CipheringContext {
 
     /// Ciphers or deciphers `data` in place. Both are the same operation.
     ///
-    /// `count` is a `u32` or a [`NasCount`](crate::NasCount). `bearer` is a
+    /// `count` is a [`NasCount`](crate::NasCount) or a `u32`. `bearer` is a
     /// [`Bearer`], or the [`NasConnection`](crate::nas_5gs::NasConnection) of a
     /// 5GS NAS message. An EPS NAS message has [`Bearer::ZERO`].
     ///
     /// The null algorithm changes nothing.
     pub fn cipher(
         &self,
-        count: impl Into<u32>,
+        count: impl Into<Count>,
         bearer: impl Into<Bearer>,
         direction: Direction,
         data: &mut [u8],
     ) {
-        self.cipher_message(count.into(), bearer.into(), direction, data);
+        self.cipher_message(count.into().get(), bearer.into(), direction, data);
     }
 
     /// Ciphers or deciphers the first `bit_length` bits of `data`.
@@ -346,13 +346,13 @@ impl CipheringContext {
     /// ```
     pub fn cipher_bits(
         &self,
-        count: impl Into<u32>,
+        count: impl Into<Count>,
         bearer: impl Into<Bearer>,
         direction: Direction,
         data: &mut [u8],
         bit_length: u64,
     ) -> Result<(), SecurityError> {
-        let (count, bearer) = (count.into(), bearer.into());
+        let (count, bearer) = (count.into().get(), bearer.into());
         cipher_bits(data, bit_length, |octets| {
             self.cipher_message(count, bearer, direction, octets);
         })
@@ -363,12 +363,12 @@ impl CipheringContext {
     #[cfg_attr(docsrs, doc(cfg(feature = "batch")))]
     pub fn job<'a>(
         &'a self,
-        count: impl Into<u32>,
+        count: impl Into<Count>,
         bearer: impl Into<Bearer>,
         direction: Direction,
         data: &'a mut [u8],
     ) -> CipherJob<'a> {
-        CipherJob::of_context(self, count.into(), bearer.into(), direction, data)
+        CipherJob::of_context(self, count.into().get(), bearer.into(), direction, data)
     }
 
     /// Creates a job for the first `bit_length` bits of `data`.
@@ -380,13 +380,13 @@ impl CipheringContext {
     #[cfg_attr(docsrs, doc(cfg(feature = "batch")))]
     pub fn job_bits<'a>(
         &'a self,
-        count: impl Into<u32>,
+        count: impl Into<Count>,
         bearer: impl Into<Bearer>,
         direction: Direction,
         data: &'a mut [u8],
         bit_length: u64,
     ) -> Result<CipherJob<'a>, SecurityError> {
-        let job = CipherJob::of_context(self, count.into(), bearer.into(), direction, data);
+        let job = CipherJob::of_context(self, count.into().get(), bearer.into(), direction, data);
         job.with_bits(bit_length)
     }
 
@@ -729,6 +729,34 @@ mod tests {
             Algorithm::Aes,
         );
         assert_eq!(data, expected);
+    }
+
+    /// A `u32`, a number and a NAS COUNT are the same COUNT, in a context and in
+    /// a job. The type `Count` has the forms that do not compile.
+    #[test]
+    fn a_count_is_a_nas_count_or_a_u32() {
+        let (nas_count, bearer) = (NasCount::new(263).unwrap(), Bearer::new(1).unwrap());
+        let key = nas_eps::KNasInt::new(&[0x2b; 16]);
+        let context = IntegrityContext::new(&key, Algorithm::Aes);
+        let expected = nia_mac(&key, 263, bearer, Direction::Uplink, b"ab", Algorithm::Aes);
+        for mac in [
+            context.mac(nas_count, bearer, Direction::Uplink, b"ab"),
+            context.mac(263_u32, bearer, Direction::Uplink, b"ab"),
+            context.mac(263, bearer, Direction::Uplink, b"ab"),
+        ] {
+            assert_eq!(mac, expected);
+        }
+        #[cfg(feature = "batch")]
+        {
+            let (uplink, eia2) = (Direction::Uplink, Algorithm::Aes);
+            let mut jobs = [
+                MacJob::new(&key, nas_count, bearer, uplink, b"ab", eia2),
+                MacJob::new(&key, 263_u32, bearer, uplink, b"ab", eia2),
+                MacJob::new(&key, 263, bearer, uplink, b"ab", eia2),
+            ];
+            batch::mac(&mut jobs);
+            assert!(jobs.iter().all(|job| job.mac() == Some(expected)));
+        }
     }
 
     #[test]

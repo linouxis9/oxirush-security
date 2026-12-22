@@ -25,6 +25,7 @@ If you cannot change the version yet:
 - `nas_5gs::EphemeralPrivateKey` and `Protection::EciesWithEphemeral`: conceal a SUCI with
   a key that you choose, for a test with a known result. `EphemeralPrivateKey::shared_secret()`
   gives the `SharedSecret` with a home network key.
+- `Count`: the COUNT that a context and a job take.
 - `wiped()`: clears the stack and the registers after code of your own that moves keys.
 
 ### Changed
@@ -35,6 +36,9 @@ If you cannot change the version yet:
   is only for a KAMF or a KASME that the handover itself brings.
 - **Breaking:** `kdf()` takes FC and the parameters, and `build_s()` is gone. A parameter can
   be a key, which `build_s()` left in freed heap.
+- **Breaking:** the contexts take a `NasCount` or a `u32` as the COUNT, no longer a `u8` or a
+  `u16`. With a sequence number of 8 bits, the keystream was the same again after 256
+  messages. `CipherJob` and `MacJob` take a `NasCount` too.
 - **Breaking:** `eap_aka_prime::Keys::derive()` returns a `Result`. It and `derive_kamf()`
   refuse an IMSI with `imsi-` in front, which gave other keys.
 - **Breaking:** `re_establishment_nas_mac()` returns its two MACs by name.
@@ -68,6 +72,8 @@ If you cannot change the version yet:
 | 0.5 | 0.6 |
 |-----|-----|
 | `kdf(key, &build_s(fc, &[p0, p1])?)` | `kdf(key, fc, &[p0, p1])?` |
+| `context.cipher(sequence_number, ..)` with a `u8` or a `u16` | `context.cipher(count, ..)` with the whole `NasCount` |
+| `count: impl Into<u32>` in a function of yours that passes it to a context | `count: impl Into<Count>` |
 | `AccessKeyCount::Handover` | `AccessKeyCount::HandoverWithNewKey` |
 | `derive_kamf_prime(&kamf, KamfMobilityDirection::IdleMobility, count)` | `derive_kamf_prime_idle(&kamf, count)` |
 | `derive_kamf_prime(&kamf, KamfMobilityDirection::Handover, count)` | `derive_kamf_prime_handover(&kamf, count)` |

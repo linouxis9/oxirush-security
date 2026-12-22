@@ -319,6 +319,52 @@ impl From<NasCount> for u32 {
     }
 }
 
+/// The 32-bit COUNT of a message, for a context or a batch.
+///
+/// A [`NasCount`] converts into it, and so does the `u32` of a PDCP COUNT. Pass
+/// one of them: you need this type only for a function of your own that takes
+/// both.
+///
+/// A sequence number does not convert. It starts again after 256 messages, and
+/// the same COUNT gives the same keystream.
+///
+/// # Examples
+///
+/// ```
+/// use oxirush_security::{Count, NasCount};
+///
+/// assert_eq!(Count::from(NasCount::from_parts(1, 7)), Count::from(0x0107));
+/// ```
+///
+/// The sequence number of a [`NasCount`] is not a COUNT:
+///
+/// ```compile_fail,E0277
+/// use oxirush_security::{Count, NasCount};
+///
+/// Count::from(NasCount::from_parts(1, 7).sequence_number());
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Count(u32);
+
+impl Count {
+    /// Returns the value.
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl From<u32> for Count {
+    fn from(count: u32) -> Self {
+        Self(count)
+    }
+}
+
+impl From<NasCount> for Count {
+    fn from(count: NasCount) -> Self {
+        Self(count.0)
+    }
+}
+
 /// The COUNT that a KgNB or a KeNB is derived from.
 ///
 /// It is the uplink NAS COUNT of a message, or 2^32 - 1 if the handover itself

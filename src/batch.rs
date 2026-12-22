@@ -41,7 +41,7 @@
 
 use crate::common::context::{CipheringContext, IntegrityContext};
 use crate::common::error::SecurityError;
-use crate::common::input::{Bearer, Direction, octets_of};
+use crate::common::input::{Bearer, Count, Direction, octets_of};
 use crate::common::keys::{CipheringKey, IntegrityKey};
 use crate::common::nea::cipher_octets;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -69,12 +69,12 @@ pub struct CipherJob<'a> {
 impl<'a> CipherJob<'a> {
     /// Creates a job for a message of whole octets.
     ///
-    /// For a NAS message, `count` is [`NasCount::get`](crate::NasCount::get).
-    /// In 5GS, `bearer` is a [`NasConnection`](crate::nas_5gs::NasConnection)
-    /// with `.into()`. In EPS it is [`Bearer::ZERO`](crate::Bearer::ZERO).
+    /// `count` is a [`NasCount`](crate::NasCount) or a `u32`. For a 5GS NAS
+    /// message, `bearer` is a [`NasConnection`](crate::nas_5gs::NasConnection)
+    /// with `.into()`. For an EPS NAS message, it is [`Bearer::ZERO`].
     pub fn new(
         key: &'a impl CipheringKey,
-        count: u32,
+        count: impl Into<Count>,
         bearer: Bearer,
         direction: Direction,
         data: &'a mut [u8],
@@ -84,7 +84,7 @@ impl<'a> CipherJob<'a> {
             algorithm,
             key: key.key_octets(),
             context: None,
-            count,
+            count: count.into().get(),
             bearer,
             direction,
             data,
@@ -123,7 +123,7 @@ impl<'a> CipherJob<'a> {
     /// is shorter than `bit_length`.
     pub fn bits(
         key: &'a impl CipheringKey,
-        count: u32,
+        count: impl Into<Count>,
         bearer: Bearer,
         direction: Direction,
         data: &'a mut [u8],
@@ -200,7 +200,7 @@ impl<'a> CipherJob<'a> {
 /// let mut messages = [vec![0x7e, 0x00, 0x54, 0x43, 0x90], vec![0x7e, 0x00, 0x5b, 0x01]];
 /// let mut jobs: Vec<_> = (messages.iter_mut().zip(&keys).zip(counts))
 ///     .map(|((message, key), count)| {
-///         CipherJob::new(key, count.get(), access.into(), downlink, message, nea1)
+///         CipherJob::new(key, count, access.into(), downlink, message, nea1)
 ///     })
 ///     .collect();
 /// batch::cipher(&mut jobs);
@@ -244,12 +244,12 @@ pub struct MacJob<'a> {
 impl<'a> MacJob<'a> {
     /// Creates a job for a message of whole octets.
     ///
-    /// For a NAS message, `count` is [`NasCount::get`](crate::NasCount::get).
-    /// In 5GS, `bearer` is a [`NasConnection`](crate::nas_5gs::NasConnection)
-    /// with `.into()`. In EPS it is [`Bearer::ZERO`](crate::Bearer::ZERO).
+    /// `count` is a [`NasCount`](crate::NasCount) or a `u32`. For a 5GS NAS
+    /// message, `bearer` is a [`NasConnection`](crate::nas_5gs::NasConnection)
+    /// with `.into()`. For an EPS NAS message, it is [`Bearer::ZERO`].
     pub fn new(
         key: &'a impl IntegrityKey,
-        count: u32,
+        count: impl Into<Count>,
         bearer: Bearer,
         direction: Direction,
         message: &'a [u8],
@@ -259,7 +259,7 @@ impl<'a> MacJob<'a> {
             algorithm,
             key: key.key_octets(),
             context: None,
-            count,
+            count: count.into().get(),
             bearer,
             direction,
             message: BitString::whole(message),
@@ -294,7 +294,7 @@ impl<'a> MacJob<'a> {
     /// `message` is shorter than `bit_length`.
     pub fn bits(
         key: &'a impl IntegrityKey,
-        count: u32,
+        count: impl Into<Count>,
         bearer: Bearer,
         direction: Direction,
         message: &'a [u8],
@@ -351,7 +351,7 @@ impl<'a> MacJob<'a> {
 /// let messages = [[0x07, 0x7e, 0x00, 0x43], [0x00, 0x7e, 0x00, 0x5e]];
 /// let mut jobs: Vec<_> = (0..2)
 ///     .map(|ue| {
-///         let (count, message) = (counts[ue].get(), &messages[ue]);
+///         let (count, message) = (counts[ue], &messages[ue]);
 ///         MacJob::new(&keys[ue], count, access.into(), uplink, message, algorithms[ue])
 ///     })
 ///     .collect();
@@ -1013,7 +1013,7 @@ mod tests {
                         .iter_mut()
                         .map(|data| {
                             let bearer = connection.into();
-                            CipherJob::new(&enc, count.get(), bearer, uplink, data, cipher)
+                            CipherJob::new(&enc, count, bearer, uplink, data, cipher)
                         })
                         .collect();
                     super::cipher(&mut jobs);
@@ -1022,7 +1022,7 @@ mod tests {
                         .iter()
                         .map(|data| {
                             let bearer = connection.into();
-                            MacJob::new(&int, count.get(), bearer, uplink, data, integrity)
+                            MacJob::new(&int, count, bearer, uplink, data, integrity)
                         })
                         .collect();
                     super::mac(&mut jobs);
@@ -1037,17 +1037,13 @@ mod tests {
                 let mut data = [*b"an EPS NAS message"; 5];
                 let mut jobs: Vec<_> = data
                     .iter_mut()
-                    .map(|data| {
-                        CipherJob::new(&enc, count.get(), Bearer::ZERO, uplink, data, cipher)
-                    })
+                    .map(|data| CipherJob::new(&enc, count, Bearer::ZERO, uplink, data, cipher))
                     .collect();
                 super::cipher(&mut jobs);
                 assert_eq!(data, [expected; 5]);
                 let mut jobs: Vec<_> = data
                     .iter()
-                    .map(|data| {
-                        MacJob::new(&int, count.get(), Bearer::ZERO, uplink, data, integrity)
-                    })
+                    .map(|data| MacJob::new(&int, count, Bearer::ZERO, uplink, data, integrity))
                     .collect();
                 super::mac(&mut jobs);
                 assert!(jobs.iter().all(|job| job.mac() == Some(mac)));
