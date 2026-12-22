@@ -26,6 +26,8 @@ If you cannot change the version yet:
   a key that you choose, for a test with a known result. `EphemeralPrivateKey::shared_secret()`
   gives the `SharedSecret` with a home network key.
 - `Count`: the COUNT that a context and a job take.
+- `nas_eps::KEnb` is created from a `nas_5gs::KGnb` or a `KSn`. An ng-eNB derives its RRC and
+  user plane keys as an eNB does: `nas_eps::derive_krrc_int(&KEnb::from(&key), algorithm)`.
 - `wiped()`: clears the stack and the registers after code of your own that moves keys.
 
 ### Changed
@@ -89,6 +91,7 @@ If you cannot change the version yet:
 | `let (ul, dl) = re_establishment_nas_mac(..)?` | `let macs = re_establishment_nas_mac(..)?`, then `macs.ul_nas_mac` and `macs.dl_nas_mac` |
 | `service_request_short_mac(key, count, Direction::Uplink, first_octet, ..)` | `service_request_short_mac(key, count, first_octet, ..)` |
 | `derive_kiab(&kgnb, IabIpAddress::V4(donor.octets()), IabIpAddress::V4(node.octets()))` | `derive_kiab(&kgnb, donor.into(), node.into())` |
+| `nas_5gs::derive_krrc_int(&k_ng_enb, algorithm)` for an ng-eNB, and its other three keys | `nas_eps::derive_krrc_int(&KEnb::from(&k_ng_enb), algorithm)`: the old call is for a gNB, and gives another key |
 | `derive_kiab(&KGnb::new(k_sn.as_octets()), ..)` | `derive_kiab(&k_sn, ..)` |
 | `jobs.into_iter().filter_map(VectorJob::into_vector)` | `jobs.iter().filter_map(VectorJob::vector)` |
 | `jobs.into_iter().filter_map(AutnJob::into_response)` | `jobs.iter().filter_map(AutnJob::response)` |

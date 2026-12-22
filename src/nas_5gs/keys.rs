@@ -41,6 +41,9 @@ key! {
 }
 key! {
     /// KgNB or Kng-eNB, the key of a RAN node.
+    ///
+    /// Convert a Kng-eNB into a [`nas_eps::KEnb`](crate::nas_eps::KEnb) for the
+    /// RRC and user plane keys: see [`derive_krrc_enc`](super::derive_krrc_enc).
     KGnb, 32
 }
 key! {

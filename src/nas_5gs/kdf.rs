@@ -366,6 +366,10 @@ pub fn derive_kn3iwf(kamf: &KAmf, ul_nas_count: NasCount) -> KN3iwf {
 ///
 /// `key` is KgNB, or KSN in a secondary node. For an SgNB in EPS, use the
 /// [`KGnb`] of [`nas_eps::derive_skgnb`](crate::nas_eps::derive_skgnb).
+///
+/// An ng-eNB derives its RRC and user plane keys as an eNB does (§6.6.4.3,
+/// §6.10.3.2): use [`nas_eps::derive_krrc_enc`](crate::nas_eps::derive_krrc_enc)
+/// with `&KEnb::from(&key)`, and in the same way the other three.
 pub fn derive_krrc_enc(key: &impl NodeKey, algorithm: Algorithm) -> KRrcEnc {
     wipe::derivation(|| {
         let key = algorithm_key(key.key_octets(), FC_ALGORITHM_KEY, 0x03, algorithm.into());
@@ -1103,6 +1107,38 @@ mod tests {
             // KSN, for a donor that is a secondary node
             assert_eq!(derive_kiab(&KSn::new(&key), donor, node), kiab);
         }
+    }
+
+    /// TS 33.501 §6.6.4.3 and §6.10.3.2: an ng-eNB uses Annex A.7 of TS 33.401,
+    /// with Kng-eNB or KSN as KeNB. The expected values were computed with
+    /// HMAC-SHA-256 over the S strings of that annex.
+    #[test]
+    fn an_ng_enb_derives_its_keys_as_an_enb() {
+        use crate::nas_eps::{self, KEnb};
+        let aes = Algorithm::Aes;
+        let (kng_enb, ksn) = (KGnb::new(&counting()), KSn::new(&counting()));
+        for key in [KEnb::from(&kng_enb), KEnb::from(&ksn)] {
+            let keys = [
+                *nas_eps::derive_krrc_enc(&key, aes).as_octets(),
+                *nas_eps::derive_krrc_int(&key, aes).as_octets(),
+                *nas_eps::derive_kup_enc(&key, aes).as_octets(),
+                *nas_eps::derive_kup_int(&key, aes).as_octets(),
+            ];
+            assert_eq!(
+                keys.map(hex::encode),
+                [
+                    "5ea1563fbcf3ac8c3da0faa0e393c679",
+                    "36d056711374005dc6d5656b68093540",
+                    "98143e59ac7de4633d6e2b8e9bed4e53",
+                    "8c2eca777c60c96956909df22664d3b8",
+                ]
+            );
+        }
+        // Annex A.8 of TS 33.501, for a gNB, gives other keys
+        assert_ne!(
+            derive_krrc_int(&kng_enb, aes).as_octets(),
+            nas_eps::derive_krrc_int(&KEnb::from(&kng_enb), aes).as_octets()
+        );
     }
 
     #[test]

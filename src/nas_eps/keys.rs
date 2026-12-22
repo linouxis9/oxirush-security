@@ -91,6 +91,19 @@ key! {
 algorithm_keys!(IntegrityKey: KNasInt, KRrcInt, KUpInt);
 algorithm_keys!(CipheringKey: KNasEnc, KRrcEnc, KUpEnc);
 
+// An ng-eNB derives its RRC and user plane keys as an eNB does.
+impl From<&crate::nas_5gs::KGnb> for KEnb {
+    fn from(key: &crate::nas_5gs::KGnb) -> Self {
+        Self::new(key.as_octets())
+    }
+}
+
+impl From<&crate::nas_5gs::KSn> for KEnb {
+    fn from(key: &crate::nas_5gs::KSn) -> Self {
+        Self::new(key.as_octets())
+    }
+}
+
 impl NasToken {
     /// Returns the two octets that a message carries.
     pub fn transmitted(&self) -> [u8; 2] {
