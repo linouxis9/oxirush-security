@@ -1055,8 +1055,8 @@ fn derivations(cases: &mut Cases) {
         kgnb,
         nas_5gs::derive_kiab(
             black_box(kgnb),
-            nas_5gs::IabIpAddress::V4([192, 0, 2, 1]),
-            nas_5gs::IabIpAddress::V4([198, 51, 100, 2]),
+            [192, 0, 2, 1].into(),
+            [198, 51, 100, 2].into(),
         )
     );
     of!(

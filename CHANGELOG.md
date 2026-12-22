@@ -49,6 +49,8 @@ If you cannot change the version yet:
 - **Breaking:** `SuciError::Identity` also holds what is wrong in a SUCI, such as a spare bit
   that is set. This was `NotASuci`, `UnknownScheme(255)` or `SchemeOutput`, with a text that
   was not true.
+- **Breaking:** `derive_kiab()` takes the addresses as `core::net::IpAddr`, and KSN as it is.
+  `IabIpAddress` is gone.
 - **Breaking:** `NasCount::estimate_from_low_bits()` returns `InvalidParameter`, not
   `OutOfRange`, for a number of bits that is not 1 to 8.
 - Most error texts are shorter and have one form: `invalid K: expected 16 octets, found 15`.
@@ -86,6 +88,8 @@ If you cannot change the version yet:
 | `Keys::derive(&ck_prime, &ik_prime, identity)` | `Keys::derive(&ck_prime, &ik_prime, identity)?` |
 | `let (ul, dl) = re_establishment_nas_mac(..)?` | `let macs = re_establishment_nas_mac(..)?`, then `macs.ul_nas_mac` and `macs.dl_nas_mac` |
 | `service_request_short_mac(key, count, Direction::Uplink, first_octet, ..)` | `service_request_short_mac(key, count, first_octet, ..)` |
+| `derive_kiab(&kgnb, IabIpAddress::V4(donor.octets()), IabIpAddress::V4(node.octets()))` | `derive_kiab(&kgnb, donor.into(), node.into())` |
+| `derive_kiab(&KGnb::new(k_sn.as_octets()), ..)` | `derive_kiab(&k_sn, ..)` |
 | `jobs.into_iter().filter_map(VectorJob::into_vector)` | `jobs.iter().filter_map(VectorJob::vector)` |
 | `jobs.into_iter().filter_map(AutnJob::into_response)` | `jobs.iter().filter_map(AutnJob::response)` |
 | `Algorithm::try_from(n).map_err(SecurityError::UnsupportedAlgorithm)?` | `Algorithm::try_from(n)?` |

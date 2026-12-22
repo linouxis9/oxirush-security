@@ -27,6 +27,7 @@ use crate::common::kdf::{algorithm_key, checked_parameter, checked_supi, derive,
 use crate::common::keys::{Autn, Ck, Ik, Rand};
 use crate::common::wipe;
 use crate::nas_eps::KAsme;
+use core::net::IpAddr;
 use oxirush_utils::identity::Algorithm;
 #[cfg(feature = "alloc")]
 use oxirush_utils::identity::Plmn;
@@ -710,33 +711,28 @@ pub fn derive_tnap_usage_key(ktngf: &KN3iwf, usage: TnapKeyUsage) -> KTnap {
     wipe::derivation(|| KTnap::new(&derive(ktngf.as_octets(), 0x84, &[&[usage as u8]])))
 }
 
-/// The IP address of an IAB node or donor, for [`derive_kiab`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum IabIpAddress {
-    /// An IPv4 address.
-    V4([u8; 4]),
-    /// An IPv6 address.
-    V6([u8; 16]),
-}
-
-impl IabIpAddress {
-    fn octets(&self) -> &[u8] {
-        match self {
-            Self::V4(value) => value,
-            Self::V6(value) => value,
+// The octets of an address, and how many they are.
+fn ip_octets(address: IpAddr) -> ([u8; 16], usize) {
+    match address {
+        IpAddr::V4(address) => {
+            let mut octets = [0; 16];
+            octets[..4].copy_from_slice(&address.octets());
+            (octets, 4)
         }
+        IpAddr::V6(address) => (address.octets(), 16),
     }
 }
 
 /// Derives KIAB, the key between an IAB donor and an IAB node (TS 33.501 Annex
 /// A.23).
 ///
-/// `kgnb` is the KgNB or the S-KgNB of the IAB node. If the donor is a secondary
-/// node in 5GS, it is KSN: pass `&KGnb::new(k_sn.as_octets())`.
-pub fn derive_kiab(kgnb: &KGnb, donor: IabIpAddress, node: IabIpAddress) -> KIab {
+/// `key` is the KgNB or the S-KgNB of the IAB node. If the donor is a secondary
+/// node in 5GS, it is KSN.
+pub fn derive_kiab(key: &impl NodeKey, donor: IpAddr, node: IpAddr) -> KIab {
     wipe::derivation(|| {
-        let parameters = [donor.octets(), node.octets()];
-        KIab::new(&derive(kgnb.as_octets(), 0x83, &parameters))
+        let ((donor, donor_len), (node, node_len)) = (ip_octets(donor), ip_octets(node));
+        let parameters = [&donor[..donor_len], &node[..node_len]];
+        KIab::new(&derive(key.key_octets(), 0x83, &parameters))
     })
 }
 
@@ -1089,17 +1085,24 @@ mod tests {
             hex::encode(derive_tnap_usage_key(&kn3iwf, TnapKeyUsage::Ipsec).as_octets()),
             "c25821c31c7451e77c344846cde14d9fdc7bab10b9151415aa5f3461dad781a3"
         );
-        assert_eq!(
-            hex::encode(
-                derive_kiab(
-                    &kgnb,
-                    IabIpAddress::V4([192, 0, 2, 1]),
-                    IabIpAddress::V4([198, 51, 100, 2]),
-                )
-                .as_octets()
+        for (donor, node, expected) in [
+            (
+                "192.0.2.1",
+                "198.51.100.2",
+                "57474ba433a9a48e72743db190442669bd5f48d0a45e209f774cb95532a10461",
             ),
-            "57474ba433a9a48e72743db190442669bd5f48d0a45e209f774cb95532a10461"
-        );
+            (
+                "2001:db8::1",
+                "2001:db8::2",
+                "71d3d61a09c4b6cf2898820ce3ccff4c20923601b7da0b05e2dfb361b4259183",
+            ),
+        ] {
+            let (donor, node) = (donor.parse().unwrap(), node.parse().unwrap());
+            let kiab = derive_kiab(&kgnb, donor, node);
+            assert_eq!(hex::encode(kiab.as_octets()), expected);
+            // KSN, for a donor that is a secondary node
+            assert_eq!(derive_kiab(&KSn::new(&key), donor, node), kiab);
+        }
     }
 
     #[test]
