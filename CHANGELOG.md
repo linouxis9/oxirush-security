@@ -95,9 +95,10 @@ at 0.5 and follow this list:
 | `derive_kiab(&kgnb, IabIpAddress::V4(donor.octets()), IabIpAddress::V4(node.octets()))` | `derive_kiab(&kgnb, donor.into(), node.into())` |
 | `nas_5gs::derive_krrc_int(&k_ng_enb, algorithm)` for an ng-eNB, and its other three keys | `nas_eps::derive_krrc_int(&KEnb::from(&k_ng_enb), algorithm)`: the old call is for a gNB, and gives another key |
 | `derive_kiab(&KGnb::new(k_sn.as_octets()), ..)` | `derive_kiab(&k_sn, ..)` |
-| `jobs.into_iter().filter_map(VectorJob::into_vector)` | `jobs.iter().filter_map(VectorJob::vector)` |
-| `jobs.into_iter().filter_map(AutnJob::into_response)` | `jobs.iter().filter_map(AutnJob::response)` |
+| `jobs.into_iter().filter_map(VectorJob::into_vector)` | `jobs.iter().filter_map(VectorJob::vector)`, a reference: keep the jobs, or add `.cloned()` |
+| `jobs.into_iter().filter_map(AutnJob::into_response)` | `jobs.iter().filter_map(AutnJob::response)`, a reference too |
 | `Algorithm::try_from(n).map_err(SecurityError::UnsupportedAlgorithm)?` | `Algorithm::try_from(n)?` |
+| `Err(n)` of `Algorithm::try_from(n)` | `Err(_)`, an `identity::Error`: use the `n` that you passed |
 | `Err(SecurityError::UnsupportedAlgorithm(n))` | `Err(SecurityError::Identity(error))` |
 | `Err(SecurityError::OutOfRange { .. })` of `estimate_from_low_bits` | `Err(SecurityError::InvalidParameter(_))` |
 | `Err(SuciError::Identity)` | `Err(SuciError::Identity(error))` |

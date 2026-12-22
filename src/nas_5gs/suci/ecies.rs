@@ -296,8 +296,7 @@ impl EphemeralPrivateKey {
         wipe::suci(|| Private::profile_b(octets).map(Self))
     }
 
-    /// Creates a key of the profile `scheme` from a slice, for example from a
-    /// configuration file.
+    /// Creates a key of the profile `scheme` from a slice.
     ///
     /// # Errors
     ///

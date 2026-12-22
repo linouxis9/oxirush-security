@@ -236,7 +236,9 @@ impl NasCount {
     /// Returns the NAS COUNT of a message that carries only its `bits` low
     /// bits.
     ///
-    /// It works as [`estimate`](Self::estimate). `bits` depends on the message:
+    /// It works as [`estimate`](Self::estimate), but the estimate is wrong after
+    /// 2^`bits` lost messages in a row: 32 for 5 bits. `bits` depends on the
+    /// message:
     ///
     /// | `bits` | Message |
     /// |--------|---------|

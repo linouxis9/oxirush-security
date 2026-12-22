@@ -197,7 +197,7 @@ impl<'a> CipherJob<'a> {
 /// let counts = [NasCount::new(7).unwrap(), NasCount::new(1).unwrap()];
 /// let (access, downlink) = (NasConnection::ThreeGpp, Direction::Downlink);
 /// let nea1 = Algorithm::Snow3g;
-/// let mut messages = [vec![0x7e, 0x00, 0x54, 0x43, 0x90], vec![0x7e, 0x00, 0x5b, 0x01]];
+/// let mut messages = [[0x7e, 0x00, 0x54, 0xd1], [0x7e, 0x00, 0x5b, 0x01]];
 /// let mut jobs: Vec<_> = (messages.iter_mut().zip(&keys).zip(counts))
 ///     .map(|((message, key), count)| {
 ///         CipherJob::new(key, count, access.into(), downlink, message, nea1)
@@ -206,7 +206,7 @@ impl<'a> CipherJob<'a> {
 /// batch::cipher(&mut jobs);
 ///
 /// // Each is what the function of one message gives
-/// let mut alone = vec![0x7e, 0x00, 0x5b, 0x01];
+/// let mut alone = [0x7e, 0x00, 0x5b, 0x01];
 /// nas_cipher(&keys[1], counts[1], access, downlink, &mut alone, nea1);
 /// assert_eq!(messages[1], alone);
 /// ```

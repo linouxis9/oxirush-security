@@ -61,8 +61,10 @@ pub fn serving_network_name(plmn: Plmn) -> alloc::string::String {
     alloc::format!("5G:mnc{mnc:0>3}.mcc{mcc}.3gppnetwork.org")
 }
 
-/// Derives KAUSF from CK and IK, in the home network and the UE (TS 33.501
-/// Annex A.2).
+/// Derives the KAUSF of 5G AKA from CK and IK, in the home network and the UE
+/// (TS 33.501 Annex A.2).
+///
+/// For EAP-AKA', use [`Keys::kausf`](crate::eap_aka_prime::Keys::kausf).
 ///
 /// - `sn_name` is the serving network name: see [`serving_network_name`].
 /// - `autn` is the AUTN of the authentication.
@@ -531,7 +533,7 @@ pub fn derive_mapped_kamf_idle(kasme: &KAsme, tau_ul_nas_count: NasCount) -> KAm
 
 /// Derives KAMF' from KASME, for a handover from EPS (TS 33.501 Annex A.15.2).
 ///
-/// `nh` is the NH that the source MME gives.
+/// `nh` is the [`nas_eps::Nh`](crate::nas_eps::Nh) of the source MME.
 pub fn derive_mapped_kamf_handover(kasme: &KAsme, nh: &crate::nas_eps::Nh) -> KAmf {
     wipe::derivation(|| KAmf::new(&derive(kasme.as_octets(), 0x76, &[nh.as_octets()])))
 }
@@ -600,7 +602,8 @@ fn checked_procedure_counter(counter: u16) -> Result<[u8; 2], SecurityError> {
 ///   the secured packet. `None` leaves this parameter out. `Some(&[])` is
 ///   different: it includes an empty one.
 ///
-/// The UE accepts only a counter above the last one that it accepted.
+/// The UE accepts only a counter above the last one that it accepted. Compare
+/// the MAC with [`constant_time_eq`](crate::constant_time_eq).
 ///
 /// # Errors
 ///
@@ -652,7 +655,8 @@ pub fn derive_sor_mac_ue(kausf: &KAusf, counter: u16) -> Result<[u8; 16], Securi
 /// - `counter` is 1 for the first MAC of a KAUSF. The AUSF increments it for each
 ///   new one (§6.15.2.2).
 ///
-/// The UE accepts only a counter above the last one that it accepted.
+/// The UE accepts only a counter above the last one that it accepted. Compare
+/// the MAC with [`constant_time_eq`](crate::constant_time_eq).
 ///
 /// # Errors
 ///

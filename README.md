@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - **Key derivation**: TS 33.501 Annex A and TS 33.401 Annex A, handovers and moves
   between 4G and 5G included.
 - **SUCI**: null scheme, Profile A and Profile B.
-- Keys are wiped after use, and each key has its own type.
+- Keys are wiped when they are dropped, and each key has its own type.
 - `no_std`, without an allocator unless a feature needs one.
 
 ## Terms
@@ -61,7 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | KAMF, KASME | The key of the AMF or the MME. The NAS keys are derived from it |
 | Security context | The keys, the algorithms and the NAS COUNTs that a UE and the network share |
 | NAS COUNT | The counter of the messages in one direction. A message carries its low 8 bits, the sequence number. 5G has a pair for 3GPP access (its radio) and one for non-3GPP access, such as Wi-Fi |
-| NH, NCC | The key that a handover starts from, and the counter that says which one it is |
+| NH, NCC | A key for the next handover, and the counter that says which one it is |
 | MAC | The octets that prove that a message was not changed: 32 bits for a NAS message, 64 in an AUTN or an AUTS |
 | NEA, NIA; EEA, EIA | The ciphering and integrity algorithms, in 5G and in 4G. Number 1 is SNOW 3G, 2 is AES and 3 is ZUC |
 | SUPI, SUCI | The permanent identity of a subscriber, and its concealed form |
@@ -120,11 +120,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let right = constant_time_eq(&mac.to_be_bytes(), &received_mac.to_be_bytes());
     assert!(right);
 
-    // Decipher, and never accept this NAS COUNT again. After the last one, 2^24 - 1,
-    // `next` is an error: the security context is used up
+    // Decipher, and keep the next NAS COUNT as the new lowest. After 2^24 - 1, `next`
+    // is an error: the security context is used up
     nas_cipher(&k_nas_enc, count, access, uplink, &mut message, nea2);
     assert_eq!(message, [0x7e, 0x00, 0x5e]);
-    assert_eq!(count.next(), NasCount::new(1));
+    let lowest = count.next()?;
+    assert_eq!(lowest.get(), 1);
     Ok(())
 }
 ```
@@ -138,8 +139,8 @@ ciphered part. A SECURITY MODE COMPLETE has `7e 04` in front: `7e04 6d23a0b3 00 
 A context keeps the key and what AES computes from it. This saves time on a processor
 with the AES instructions. A context serves both directions.
 
-Never use a NAS COUNT twice with the same key and direction: the two messages would reveal
-each other.
+Never use a NAS COUNT twice with the same key, access and direction: the two messages would
+reveal each other.
 
 ```rust
 use oxirush_security::identity::Algorithm;
@@ -152,11 +153,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let integrity = IntegrityContext::new(&KNasInt::new(&[0x44; 16]), Algorithm::Aes);
     let (access, downlink) = (NasConnection::ThreeGpp, Direction::Downlink);
 
-    // Each downlink message takes the next NAS COUNT
+    // A CONFIGURATION UPDATE COMMAND and an IDENTITY REQUEST. Each downlink message
+    // takes the next NAS COUNT
     let mut count = NasCount::new(7)?;
     let mut sent = Vec::new();
-    for plain in [&[0x7e, 0x00, 0x54, 0x43, 0x90][..], &[0x7e, 0x00, 0x5b, 0x01]] {
-        let mut message = [&[count.sequence_number()][..], plain].concat();
+    for plain in [[0x7e, 0x00, 0x54, 0xd1], [0x7e, 0x00, 0x5b, 0x01]] {
+        let mut message = [&[count.sequence_number()][..], &plain].concat();
         ciphering.cipher(count, access, downlink, &mut message[1..]);
         let mac = integrity.mac(count, access, downlink, &message);
         sent.push((count.get(), mac, hex::encode(&message)));
@@ -164,7 +166,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     assert_eq!(
         sent,
-        [(7, 0xafc5_3a82, "076b4a2c14c2".to_string()), (8, 0x8f58_64c9, "08cc23863f".to_string())],
+        [(7, 0xf919_ae24, "076b4a2c86".to_string()), (8, 0x8f58_64c9, "08cc23863f".to_string())],
     );
     Ok(())
 }
@@ -302,8 +304,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     assert_eq!(hex::encode(auts.as_octets()), "5ef40417ef4cb9ac9e76640b820d");
 
-    // Home network: check the AUTS against the RAND of the challenge, read
-    // SQNMS, and take the next SEQ (with 5 bits of IND)
+    // Home network: check the AUTS against the RAND of the challenge, read SQNMS,
+    // and take the next SQN. Its low 5 bits are an index (IND), and SEQ is above them
     let read = subscriber.verify_auts(&rand, &auts)?;
     assert_eq!(read.get(), 64);
     let next = Sqn::from_seq_ind(read.seq(5) + 1, 0, 5)?;
@@ -320,7 +322,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Derive the keys of EAP-AKA'
 
-EAP-AKA' is the other authentication method of 5G. The values are those of RFC 9048
+EAP-AKA' is the other authentication method of 5G. The keys are those of RFC 9048
 Appendix D. The crate gives the keys and the MAC, and does not encode EAP packets.
 
 ```rust
@@ -388,7 +390,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "ab2e99ac759e44b2f31665b1593ac74dcf175b095956668d00a838a3f6505fb8",
     );
 
-    // KNG-RAN* of a target cell, from its PCI and its downlink ARFCN: from the
+    // KNG-RAN* of a target cell, from its PCI and the ARFCN of its SSB: from the
     // current KgNB, or from the NH if the NCC increases
     let (pci, arfcn_dl) = (501, 632_628);
     let horizontal = derive_kng_ran_star(&k_gnb, pci, arfcn_dl)?;
@@ -507,11 +509,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let nia = [Algorithm::Aes, Algorithm::Snow3g, Algorithm::Aes];
     let (access, downlink) = (NasConnection::ThreeGpp, Direction::Downlink);
 
-    // The sequence number and the message of each
+    // The sequence number and the message of each: a CONFIGURATION UPDATE COMMAND, an
+    // IDENTITY REQUEST and a 5GMM STATUS
     let mut messages = [
-        vec![7, 0x7e, 0x00, 0x54, 0x43, 0x90],
-        vec![1, 0x7e, 0x00, 0x5b, 0x01],
-        vec![41, 0x7e, 0x00, 0x68, 0x01, 0x00, 0x2e],
+        [7, 0x7e, 0x00, 0x54, 0xd1],
+        [1, 0x7e, 0x00, 0x5b, 0x01],
+        [41, 0x7e, 0x00, 0x64, 0x6f],
     ];
 
     let mut jobs: Vec<_> = (messages.iter_mut().enumerate())
@@ -531,10 +534,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     batch::mac(&mut jobs);
     let macs: Vec<_> = jobs.iter().map(|job| job.mac()).collect();
-    assert_eq!(macs, [Some(0xafc5_3a82), Some(0x28b3_5e42), Some(0xc48d_481a)]);
-    assert_eq!(hex::encode(&messages[0]), "076b4a2c14c2");
-    assert_eq!(hex::encode(&messages[1]), "019d1f6509");
-    assert_eq!(hex::encode(&messages[2]), "295c7b75e6ac69");
+    assert_eq!(macs, [Some(0xf919_ae24), Some(0x28b3_5e42), Some(0xe13f_a4b0)]);
+    assert_eq!(hex::encode(messages[0]), "076b4a2c86");
+    assert_eq!(hex::encode(messages[1]), "019d1f6509");
+    assert_eq!(hex::encode(messages[2]), "295c7b7988");
     Ok(())
 }
 ```
@@ -547,7 +550,8 @@ Keys are wiped when they are dropped, and `{:?}` hides them. On x86-64 and AArch
 operation that computes with a key also clears the stack and the registers that it used.
 
 A key that you move or clone can leave a copy on the stack or in freed heap. `?`, `unwrap`
-and a `Vec` that grows also move it. Create a key where it stays, and pass references.
+and a `Vec` that grows also move it. Create a key where it stays and pass references, or
+move it inside `wiped`.
 
 The [documentation](https://docs.rs/oxirush-security) says what can remain in memory and
 how to turn the clearing off.
@@ -584,8 +588,9 @@ all the figures and the commands.
 cargo test --all-features
 ```
 
-The algorithms, MILENAGE and SUCI pass the 3GPP test data. MILENAGE also gives the same
-results as the `milenage` crate, Open5GS and free5GC for a million random subscribers.
+The algorithms, MILENAGE and SUCI pass the 3GPP test data, and the keys of EAP-AKA' that
+of RFC 9048. MILENAGE also gives the same results as the `milenage` crate, Open5GS and
+free5GC for a million random subscribers.
 
 TS 33.501 and TS 33.401 have no test data for key derivation. The 5G AKA keys and the keys
 of a move between 4G and 5G are checked against a second implementation. The other

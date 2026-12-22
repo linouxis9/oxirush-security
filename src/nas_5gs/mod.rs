@@ -15,7 +15,7 @@
    limitations under the License.
 */
 
-//! 5GS: key derivation (TS 33.501), NAS protection, SUCI and identities.
+//! 5GS: key derivation (TS 33.501), NAS protection and SUCI.
 //!
 //! What 5GS shares with EPS is at the [crate root](crate). Keys that differ
 //! between the two systems have different types here and in

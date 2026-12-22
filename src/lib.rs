@@ -75,8 +75,8 @@
 //! | [`CipheringContext`], [`IntegrityContext`] | Several messages with one key: with the AES instructions, the key is prepared once |
 //! | [`batch::cipher`], [`batch::mac`] | Messages of many UEs at the same time |
 //!
-//! The caller keeps the NAS COUNTs, and never uses one twice with the same key
-//! in the same direction. See [`NasCount`].
+//! The caller keeps the NAS COUNTs, and never uses one twice with the same key,
+//! access and direction. See [`NasCount`].
 //!
 //! No public function panics on its arguments. You can pass octets from a peer.
 //!
@@ -99,17 +99,16 @@
 //!   [`wiped`] if the stack matters.
 //! - The crate clears a fixed depth of the stack, at least twice what was
 //!   measured. Another processor, compiler or dependency can use more.
-//! - An unoptimized build uses more stack than the crate clears, unless debug
-//!   assertions are on. It also leaves a result of up to 8 octets, such as that
-//!   of `next_word` or `f2`.
+//! - Build with optimization. An unoptimized build can leave secrets on the
+//!   stack.
 //! - The system can write memory to swap or to a core dump.
 //!
 //! # Timing
 //!
-//! The NAS algorithms and MILENAGE have no branch and no memory access that
-//! depends on a secret. This was checked in the code, not with time
-//! measurements. The key derivations use the crate `sha2`, and SUCI uses
-//! `x25519-dalek` and `p256`: their code was not checked.
+//! The NAS algorithms and MILENAGE have no conditional jump that depends on a
+//! secret. This was read in one x86-64 build, not measured. The key derivations
+//! use the crate `sha2`, and SUCI uses `x25519-dalek` and `p256`: their code was
+//! not read.
 //!
 //! The code without vector instructions shifts and multiplies secret values. On
 //! a small processor, this may not take constant time.
@@ -155,10 +154,10 @@
 //! - The crate has not had a security audit.
 //! - It does not encode NAS messages. `oxirush-nas` does.
 //! - It has MILENAGE, not TUAK (TS 35.231).
-//! - 3GPP publishes no test data for most key derivations. The 5G AKA keys and
-//!   the keys of a move between 5G and 4G are checked against a second
-//!   implementation. The other derivations are only checked against the text of
-//!   the specification.
+//! - 3GPP publishes no test data for most key derivations. The keys of EAP-AKA'
+//!   pass the test data of RFC 9048. The 5G AKA keys and the keys of a move
+//!   between 5G and 4G are checked against a second implementation. The other
+//!   derivations are only checked against the text of the specification.
 //!
 //! # The OxiRush family
 //!
